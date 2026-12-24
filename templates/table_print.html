@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Print View — {{ table.name }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}" />
+</head>
+<body style="background:#ffffff;padding:24px;">
+  <div class="no-print" style="margin-bottom:16px;">
+    <button type="button" class="btn btn-primary" onclick="window.print()">Print Page</button>
+    <a class="btn" href="javascript:window.close()">Close</a>
+  </div>
+  <h1 style="margin:0 0 4px;">{{ table.name }}</h1>
+  <p class="muted" style="margin:0 0 16px;">Showing {{ result.rows|length }} of {{ result.filtered_count }} matching records.</p>
+  <table class="data-table">
+    <thead>
+      <tr>
+        {% for col in table.column_names %}<th>{{ col }}</th>{% endfor %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in result.rows %}
+        <tr>
+          {% for col in table.column_names %}
+            <td>{% if row[col] is none %}<span class="null-val">NULL</span>{% else %}{{ row[col]|cell_preview(140) }}{% endif %}</td>
+          {% endfor %}
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</body>
+</html>

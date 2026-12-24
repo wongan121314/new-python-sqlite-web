@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+{% block title %}Record: {{ table.name }}{% endblock %}
+
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">Record Detail</h1>
+      <p class="page-subtitle mono">{{ table.name }}{% if rowid_val is not none %} · rowid {{ rowid_val }}{% endif %}</p>
+    </div>
+    <div class="toolbar-group">
+      <a class="btn" href="{{ url_for('fieldbase.record_print', table_name=table.name, pk=locator) }}" target="_blank" rel="noopener">Print Record</a>
+      {% if not read_only_mode and table.can_insert and table.can_address_rows %}
+        <a class="btn btn-primary" href="{{ url_for('fieldbase.record_edit', table_name=table.name, pk=locator) }}">Edit</a>
+        <form class="inline-form" method="post" action="{{ url_for('fieldbase.record_delete', table_name=table.name) }}"
+              data-confirm="Permanently delete this record from '{{ table.name }}'? This action cannot be undone.">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+          <input type="hidden" name="pk" value="{{ locator }}" />
+          <button type="submit" class="btn btn-danger">Delete</button>
+        </form>
+      {% endif %}
+      <a class="btn" href="{{ url_for('fieldbase.table_data', table_name=table.name) }}">Back to Table</a>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Field Values</h2>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Column</th>
+            <th>Declared Type</th>
+            <th>Storage Class</th>
+            <th>Value</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for col in table.columns %}
+            {% set val = record.get(col.name) %}
+            {% set scls = record_types.get(col.name, 'NULL') %}
+            <tr>
+              <td class="mono" style="font-weight:600;">{{ col.name }}{% if col.is_pk %} <span class="muted">(PK)</span>{% endif %}</td>
+              <td class="mono muted">{{ col.display_type }}</td>
+              <td class="mono muted">{{ scls }}</td>
+              <td>
+                {% if scls == 'NULL' %}
+                  <span class="null-val">NULL</span>
+                {% elif scls == 'BLOB' %}
+                  <a class="btn btn-sm" href="{{ url_for('fieldbase.record_blob_download', table_name=table.name, pk=locator, col=col.name) }}">
+                    Download BLOB ({{ val|length }} bytes)
+                  </a>
+                {% else %}
+                  {% set action = val|clickable_action(col.name, col.declared_type) %}
+                  {% if action %}
+                    <a class="clickable-value clickable-{{ action.kind }}"
+                       href="{{ action.href }}"
+                       title="{{ action.title }}"
+                       {% if action.external %}target="_blank" rel="noopener noreferrer"{% endif %}>
+                      {{ val }}
+                    </a>
+                    <span class="field-help" style="display:inline;margin-left:6px;">({{ action.title }})</span>
+                  {% else %}
+                    <div style="white-space:pre-wrap;word-break:break-word;">{{ val }}</div>
+                  {% endif %}
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Attachments</h2>
+    {% if not meta_status.initialized %}
+      <div class="banner banner-warn" style="margin-bottom:0;">
+        SQLite has no native image/audio/file column type. Fieldbase manages attachments in <span class="mono">{{ attachments_dirname }}/</span>
+        with metadata stored in <span class="mono">{{ config.metadata_tables.attachments }}</span>.
+        <a href="{{ url_for('fieldbase.metadata_init') }}">Initialize App Metadata</a> to enable uploads.
+      </div>
+    {% else %}
+      {% if attachments %}
+        {% for att in attachments %}
+          <div class="attachment-item">
+            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+              {% if att.can_preview_inline and att.category == 'image' %}
+                <a href="{{ url_for('fieldbase.attachment_preview', attachment_id=att.id) }}" target="_blank" rel="noopener" title="Open full image">
+                  <img class="attachment-preview-img" src="{{ url_for('fieldbase.attachment_preview', attachment_id=att.id) }}" alt="{{ att.original_filename }}" />
+                </a>
+              {% elif att.can_preview_inline and att.category == 'audio' %}
+                <audio controls preload="metadata" src="{{ url_for('fieldbase.attachment_preview', attachment_id=att.id) }}"></audio>
+              {% endif %}
+              <div>
+                <div style="font-weight:600;">
+                  <a href="{{ url_for('fieldbase.attachment_preview' if att.can_preview_inline else 'fieldbase.attachment_download', attachment_id=att.id) }}"
+                     {% if att.can_preview_inline %}target="_blank" rel="noopener"{% endif %}>
+                    {{ att.original_filename }}
+                  </a>
+                </div>
+                <div class="field-help mono">
+                  Field: {{ att.field_name }} · {{ att.mime_type }} · {{ att.size_bytes|format_bytes }} · sha256: {{ att.sha256[:12] }}...
+                </div>
+              </div>
+            </div>
+            <div class="toolbar-group">
+              {% if att.can_preview_inline %}
+                <a class="btn btn-sm" href="{{ url_for('fieldbase.attachment_preview', attachment_id=att.id) }}" target="_blank" rel="noopener">Open</a>
+              {% endif %}
+              <a class="btn btn-sm" href="{{ url_for('fieldbase.attachment_download', attachment_id=att.id) }}">Download</a>
+              {% if not read_only_mode %}
+                <form class="inline-form" method="post" action="{{ url_for('fieldbase.attachment_delete', attachment_id=att.id) }}"
+                      data-confirm="Remove attachment '{{ att.original_filename }}'?">
+                  <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+                  <button type="submit" class="btn btn-sm btn-danger">Remove</button>
+                </form>
+              {% endif %}
+            </div>
+          </div>
+        {% endfor %}
+      {% else %}
+        <p class="muted" style="margin-top:0;">No files attached to this record yet.</p>
+      {% endif %}
+
+      {% if not read_only_mode and table.can_insert %}
+        <form method="post" action="{{ url_for('fieldbase.attachment_upload', table_name=table.name) }}" enctype="multipart/form-data"
+              style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+          <input type="hidden" name="pk" value="{{ locator }}" />
+          <div class="filter-row">
+            <input type="text" name="field_name" value="attachments" placeholder="Field name" aria-label="Attachment field name" />
+            <input type="file" name="file" required aria-label="Select file to attach" />
+            <select name="allow_multiple" aria-label="Attachment cardinality">
+              <option value="1">Multiple files</option>
+              <option value="0">Replace existing (single file)</option>
+            </select>
+            <button type="submit" class="btn btn-primary btn-sm">Upload (max {{ max_upload_mb }} MB)</button>
+          </div>
+          <div class="field-help">Remember to back up <span class="mono">{{ db_filename }}</span> and <span class="mono">{{ attachments_dirname }}/</span> together.</div>
+        </form>
+      {% endif %}
+    {% endif %}
+  </div>
+{% endblock %}

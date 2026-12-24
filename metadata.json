@@ -1,0 +1,11 @@
+{
+  "name": "Fieldbase",
+  "description": "Structured local-first database and library workspace with visual forms, linked records, Kanban boards, calendars, charts, media fields, and event triggers.",
+  "requestFramePermissions": [
+    "camera",
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

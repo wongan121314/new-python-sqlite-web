@@ -1,0 +1,255 @@
+{% extends "base.html" %}
+{% block title %}Settings — Backup, SQL &amp; Export{% endblock %}
+
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">Settings</h1>
+      <p class="page-subtitle">Database backup &amp; restore, SQL workspace, SQL/CSV/JSON export, and relationship overview</p>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Table Protection &amp; Deletion</h2>
+    <p class="muted" style="margin-top:0;">
+      Lock important tables to prevent accidental deletion (enforced across both Schema and Settings pages). Unlock a table before deleting it.
+    </p>
+    {% if schema.tables %}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Table</th>
+              <th>Rows</th>
+              <th>Columns</th>
+              <th>Deletion Lock</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for t in schema.tables %}
+              {% set is_locked = t.name in locked_tables %}
+              <tr>
+                <td><a class="mono" style="font-weight:600;" href="{{ url_for('fieldbase.table_schema', table_name=t.name) }}">{{ t.name }}</a></td>
+                <td class="mono">{{ table_row_counts.get(t.name, 0) }}</td>
+                <td class="mono">{{ t.columns|length }}</td>
+                <td>
+                  {% if is_locked %}
+                    <span class="status-text" style="color:#92400e;font-weight:600;">Locked</span>
+                  {% else %}
+                    <span class="muted">Unlocked</span>
+                  {% endif %}
+                </td>
+                <td class="toolbar-group">
+                  {% if not read_only_mode %}
+                    <form class="inline-form" method="post" action="{{ url_for('fieldbase.settings_table_lock_route', table_name=t.name) }}">
+                      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+                      <input type="hidden" name="lock_action" value="{{ 'unlock' if is_locked else 'lock' }}" />
+                      <button type="submit" class="btn btn-sm">{{ 'Unlock' if is_locked else 'Lock' }}</button>
+                    </form>
+                    {% if is_locked %}
+                      <button type="button" class="btn btn-sm" disabled title="Unlock this table before deleting">Locked</button>
+                    {% else %}
+                      <form class="inline-form" method="post" action="{{ url_for('fieldbase.table_delete_route', table_name=t.name) }}"
+                            data-confirm="Permanently delete table '{{ t.name }}' and all of its rows?">
+                        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+                        <input type="hidden" name="next" value="settings" />
+                        <label style="font-size:12px;margin-right:4px;display:inline-flex;align-items:center;gap:4px;">
+                          <input type="checkbox" name="confirm_delete" value="yes" required /> confirm
+                        </label>
+                        <button type="submit" class="btn btn-sm btn-danger">Delete</button>
+                      </form>
+                    {% endif %}
+                  {% else %}
+                    <span class="muted">Read-only</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="muted" style="margin:0;">No user tables found in this database.</p>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Backup &amp; Restore</h2>
+    <p class="muted" style="margin-top:0;">
+      Backups use SQLite's online backup API, are stored in <span class="mono">{{ backups_dirname }}/</span>, and include SHA-256 checksums and <span class="mono">PRAGMA integrity_check</span> verification. Restoring always takes an automatic safety backup first.
+    </p>
+    {% if not read_only_mode %}
+      <form method="post" action="{{ url_for('fieldbase.backup_create_route') }}" class="filter-row">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+        <input type="text" name="label" value="manual" placeholder="Backup label" aria-label="Backup label" />
+        <button type="submit" class="btn btn-primary btn-sm">Create Verified Backup</button>
+      </form>
+    {% endif %}
+    {% if backups %}
+      <div class="table-wrap" style="margin-top:12px;">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Filename</th>
+              <th>Created</th>
+              <th>Size</th>
+              <th>Tables</th>
+              <th>SHA-256</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for b in backups %}
+              <tr>
+                <td class="mono">{{ b.filename }}</td>
+                <td class="mono muted">{{ b.created_at or "—" }}</td>
+                <td class="mono">{{ b.size_bytes|format_bytes }}</td>
+                <td>{{ b.table_count if b.table_count is not none else "—" }}</td>
+                <td class="mono muted">{{ b.sha256[:12] if b.sha256 else "—" }}</td>
+                <td class="toolbar-group">
+                  <form class="inline-form" method="post" action="{{ url_for('fieldbase.backup_verify_route', filename=b.filename) }}">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+                    <button type="submit" class="btn btn-sm">Verify</button>
+                  </form>
+                  <a class="btn btn-sm" href="{{ url_for('fieldbase.backup_download_route', filename=b.filename) }}">Download</a>
+                  {% if not read_only_mode %}
+                    <form class="inline-form" method="post" action="{{ url_for('fieldbase.backup_restore_route', filename=b.filename) }}"
+                          data-confirm="Restore '{{ db_filename }}' from '{{ b.filename }}'? A safety backup will be created first.">
+                      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+                      <label style="font-size:12px;margin-right:4px;">
+                        <input type="checkbox" name="confirm_restore" value="yes" required /> confirm
+                      </label>
+                      <button type="submit" class="btn btn-sm btn-danger">Restore</button>
+                    </form>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="muted" style="margin:8px 0 0;">No backups created yet.</p>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">SQL &amp; Export Workspace (Advanced)</h2>
+    <p class="muted" style="margin-top:0;">
+      Run a single SQL statement at a time. Read queries run safely with a row limit. Data- or schema-changing queries require explicit confirmation. <span class="mono">ATTACH</span>, <span class="mono">DETACH</span>, <span class="mono">LOAD_EXTENSION</span>, and writes to <span class="mono">sqlite_*</span> are blocked.
+    </p>
+    {% if sql_error %}
+      <div class="banner banner-error">{{ sql_error }}</div>
+    {% endif %}
+    <form method="post" action="{{ url_for('fieldbase.settings_sql_run') }}">
+      <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+      <div class="field-block">
+        <label class="field-label" for="sqlTextArea">SQL Statement</label>
+        <textarea id="sqlTextArea" name="sql_text" class="mono" placeholder="SELECT * FROM sqlite_master LIMIT 20;">{{ sql_text }}</textarea>
+      </div>
+      <div class="toolbar-group" style="margin-bottom:10px;">
+        <select name="row_limit" aria-label="Result row limit">
+          <option value="50">Limit: 50 rows</option>
+          <option value="100" selected>Limit: 100 rows</option>
+          <option value="500">Limit: 500 rows</option>
+          <option value="1000">Limit: 1000 rows</option>
+        </select>
+        <label style="font-size:13px;display:inline-flex;align-items:center;gap:6px;">
+          <input type="checkbox" name="confirm_mutation" value="yes" />
+          I understand &amp; confirm if this query modifies data or schema
+        </label>
+        <button type="submit" class="btn btn-primary btn-sm">Run SQL</button>
+      </div>
+    </form>
+
+    {% if sql_result %}
+      <div class="banner banner-success">{{ sql_result.message }}</div>
+      {% if sql_result.columns %}
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                {% for c in sql_result.columns %}<th class="mono">{{ c }}</th>{% endfor %}
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in sql_result.rows %}
+                <tr>
+                  {% for val in row %}
+                    <td>{% if val is none %}<span class="null-val">NULL</span>{% else %}{{ val }}{% endif %}</td>
+                  {% endfor %}
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
+    {% endif %}
+
+    <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);">
+      <h3 class="card-title" style="font-size:14px;">Export Database as SQL Dump</h3>
+      <form method="post" action="{{ url_for('fieldbase.settings_export_sql') }}" class="toolbar-group">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+        {% for t in schema.tables %}
+          <label style="font-size:12.5px;display:inline-flex;align-items:center;gap:4px;">
+            <input type="checkbox" name="tables" value="{{ t.name }}" checked />
+            <span class="mono">{{ t.name }}</span>
+          </label>
+        {% endfor %}
+        <button type="submit" class="btn btn-sm">Download .sql Dump</button>
+      </form>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Relationships Overview</h2>
+    {% if relationships %}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr><th>Source</th><th>Target</th><th>Required</th><th>ON DELETE</th></tr>
+          </thead>
+          <tbody>
+            {% for r in relationships %}
+              <tr>
+                <td class="mono">{{ r.source_table }}.{{ r.source_column }}</td>
+                <td class="mono">{{ r.target_table }}.{{ r.target_column }}</td>
+                <td>{{ "Yes" if r.required else "No" }}</td>
+                <td class="mono">{{ r.on_delete }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="muted" style="margin:0;">No foreign-key relationships defined yet. Open any table's Schema → Relationships page to add one.</p>
+    {% endif %}
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Query &amp; Export Activity Log</h2>
+    {% if activity_log %}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr><th>Timestamp</th><th>Action</th><th>Status</th><th>Rows</th><th>Detail</th></tr>
+          </thead>
+          <tbody>
+            {% for item in activity_log[:30] %}
+              <tr>
+                <td class="mono muted">{{ item.timestamp }}</td>
+                <td class="mono">{{ item.action }}</td>
+                <td>{{ item.status }}</td>
+                <td class="mono">{{ item.row_count }}</td>
+                <td class="mono">{{ item.detail }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="muted" style="margin:0;">No logged activity yet (requires App Metadata to be initialized).</p>
+    {% endif %}
+  </div>
+{% endblock %}

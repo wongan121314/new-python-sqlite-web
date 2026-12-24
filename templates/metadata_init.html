@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% block title %}App Metadata Initialization{% endblock %}
+
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">App Metadata Initialization</h1>
+      <p class="page-subtitle">Explicit opt-in setup for saved views, custom forms, and attachment tracking.</p>
+    </div>
+    <a class="btn" href="{{ url_for('fieldbase.index') }}">Back to Overview</a>
+  </div>
+
+  {% if meta_status.initialized %}
+    <div class="banner banner-success">
+      <strong>Initialized (version {{ meta_status.schema_version or 1 }}).</strong> All Fieldbase metadata tables are present and ready:
+      <span class="mono">{{ meta_status.existing_tables|join(', ') }}</span>.
+    </div>
+  {% elif meta_status.has_collisions %}
+    <div class="banner banner-error">
+      <strong>Collision detected — initialization blocked.</strong> Fieldbase refuses to overwrite existing objects:
+      <ul style="margin:6px 0 0 18px;">
+        {% for c in meta_status.collisions %}
+          <li><span class="mono">{{ c.table_name }}</span>: {{ c.reason }}</li>
+        {% endfor %}
+      </ul>
+      <p style="margin:8px 0 0;">
+        To resolve safely, pass a JSON config file via <span class="mono">--config</span> specifying unused names under
+        <span class="mono">metadata_tables</span> (see <span class="mono">sample_config.json</span>).
+      </p>
+    </div>
+  {% else %}
+    <div class="card">
+      <h2 class="card-title">What will be added to your database?</h2>
+      <p class="muted" style="margin-top:0;">
+        Your existing tables, views, indexes, and records will <strong>not</strong> be modified. Initializing creates only the
+        following namespaced metadata tables inside a single transaction:
+      </p>
+      {% for role, tname, ddl in ddl_items %}
+        <div style="margin-bottom:12px;">
+          <div style="font-weight:600;margin-bottom:4px;">
+            <span class="mono">{{ tname }}</span>
+            {% if tname in meta_status.existing_tables %}
+              <span class="status-text status-ok">(already present)</span>
+            {% else %}
+              <span class="muted">(will be created)</span>
+            {% endif %}
+          </div>
+          <pre class="code-block">{{ ddl }}</pre>
+        </div>
+      {% endfor %}
+
+      {% if read_only_mode %}
+        <div class="banner banner-readonly" style="margin-bottom:0;">
+          Relaunch Fieldbase without <span class="mono">--read-only</span> to initialize metadata tables.
+        </div>
+      {% else %}
+        <form method="post" action="{{ url_for('fieldbase.metadata_init') }}" style="margin-top:16px;">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+          <label style="display:flex;align-items:center;gap:8px;margin-bottom:12px;cursor:pointer;">
+            <input type="checkbox" name="confirm_init" value="yes" required />
+            <span>I understand these Fieldbase metadata tables will be added to <strong>{{ db_filename }}</strong>.</span>
+          </label>
+          <button type="submit" class="btn btn-primary">Create Metadata Tables</button>
+        </form>
+      {% endif %}
+    </div>
+  {% endif %}
+{% endblock %}

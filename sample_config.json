@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "host": "127.0.0.1",
+  "port": 5000,
+  "read_only": false,
+  "default_page_size": 25,
+  "max_page_size": 200,
+  "max_upload_mb": 10,
+  "csv_formula_protection": true,
+  "busy_timeout_ms": 5000,
+  "metadata_tables": {
+    "meta": "__app_meta",
+    "views": "__app_views",
+    "forms": "__app_forms",
+    "attachments": "__app_attachments"
+  }
+}

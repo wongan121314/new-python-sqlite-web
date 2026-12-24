@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>{% block title %}Fieldbase{% endblock %} — {{ db_filename }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar" aria-label="Database navigation">
+      <a class="brand" href="{{ url_for('fieldbase.index') }}">
+        <div class="brand-mark" aria-hidden="true">FB</div>
+        <div>
+          <div class="brand-name">Fieldbase</div>
+          <span class="brand-db" title="{{ db_filename }}">{{ db_filename }}</span>
+        </div>
+      </a>
+
+      <div class="sidebar-section">
+        <div class="sidebar-heading">Workspace</div>
+        <a class="nav-link {% if not active_table and request.endpoint == 'fieldbase.index' %}active{% endif %}"
+           href="{{ url_for('fieldbase.index') }}">
+          <span class="nav-name">Overview</span>
+        </a>
+        <a class="nav-link {% if request.endpoint and request.endpoint.startswith('fieldbase.charts') %}active{% endif %}"
+           href="{{ url_for('fieldbase.charts_hub') }}">
+          <span class="nav-name">Charts</span>
+          <span class="nav-tag">viz</span>
+        </a>
+        <a class="nav-link {% if request.endpoint and request.endpoint.startswith('fieldbase.settings') %}active{% endif %}"
+           href="{{ url_for('fieldbase.settings_hub') }}">
+          <span class="nav-name">Settings</span>
+          <span class="nav-tag">sql</span>
+        </a>
+      </div>
+
+      {% if schema %}
+        <div class="sidebar-section">
+          <div class="sidebar-heading" style="display:flex;align-items:center;justify-content:space-between;">
+            <span>My Tables ({{ schema.tables|length }})</span>
+            {% if not read_only_mode %}
+              <a href="{{ url_for('fieldbase.table_new') }}" style="font-size:11px;color:#9ec0ff;text-decoration:none;text-transform:none;letter-spacing:0;">+ New</a>
+            {% endif %}
+          </div>
+          {% for t in schema.tables %}
+            <a class="nav-link {% if active_table == t.name %}active{% endif %}"
+               href="{{ url_for('fieldbase.table_data', table_name=t.name) }}"
+               title="{{ t.name }}">
+              <span class="nav-name">{{ t.name }}</span>
+              {% if t.without_rowid %}<span class="nav-tag">no-rowid</span>{% elif not t.pk_columns %}<span class="nav-tag">no-pk</span>{% endif %}
+            </a>
+          {% else %}
+            <div class="muted" style="padding:4px 8px;font-size:12px;">No user tables yet</div>
+          {% endfor %}
+        </div>
+
+        {% if schema.views %}
+          <div class="sidebar-section">
+            <div class="sidebar-heading">Views ({{ schema.views|length }})</div>
+            {% for v in schema.views %}
+              <a class="nav-link {% if active_table == v.name %}active{% endif %}"
+                 href="{{ url_for('fieldbase.table_data', table_name=v.name) }}"
+                 title="{{ v.name }}">
+                <span class="nav-name">{{ v.name }}</span>
+                <span class="nav-tag">view</span>
+              </a>
+            {% endfor %}
+          </div>
+        {% endif %}
+
+        <details class="sidebar-section" style="border-top:1px solid rgba(255,255,255,0.08);padding-top:8px;">
+          <summary class="sidebar-heading" style="cursor:pointer;list-style:revert;margin-bottom:4px;">
+            System ({{ (schema.metadata_tables|length) + (schema.internal_tables|length) }})
+          </summary>
+          <a class="nav-link {% if request.endpoint == 'fieldbase.metadata_init' %}active{% endif %}"
+             href="{{ url_for('fieldbase.metadata_init') }}">
+            <span class="nav-name">App metadata</span>
+            {% if meta_status and meta_status.initialized %}
+              <span class="nav-tag">ready</span>
+            {% else %}
+              <span class="nav-tag">opt-in</span>
+            {% endif %}
+          </a>
+          {% for mt in schema.metadata_tables %}
+            <a class="nav-link {% if active_table == mt.name %}active{% endif %}"
+               href="{{ url_for('fieldbase.table_data', table_name=mt.name) }}"
+               title="{{ mt.name }}">
+              <span class="nav-name">{{ mt.name }}</span>
+              <span class="nav-tag">app</span>
+            </a>
+          {% endfor %}
+          {% for it in schema.internal_tables %}
+            <a class="nav-link {% if active_table == it.name %}active{% endif %}"
+               href="{{ url_for('fieldbase.table_schema', table_name=it.name) }}"
+               title="{{ it.name }}">
+              <span class="nav-name">{{ it.name }}</span>
+              <span class="nav-tag">sys</span>
+            </a>
+          {% endfor %}
+        </details>
+      {% endif %}
+
+      <div class="sidebar-footer">
+        Fieldbase {{ app_version }} · Local-only<br />
+        {% if read_only_mode %}Read-only session{% else %}Read/write session{% endif %}
+      </div>
+    </aside>
+
+    <div class="main-area">
+      <header class="topbar">
+        <div class="toolbar-group">
+          <button type="button" class="mobile-menu-btn" id="mobileMenuBtn" aria-label="Toggle navigation menu">
+            Menu
+          </button>
+          <span class="mono muted">{{ db_filename }}</span>
+        </div>
+        <div class="toolbar-group">
+          {% if read_only_mode %}
+            <span class="status-text status-ok">READ-ONLY</span>
+          {% else %}
+            <span class="status-text muted">127.0.0.1 local mode</span>
+          {% endif %}
+        </div>
+      </header>
+
+      <main class="content">
+        {% if read_only_mode %}
+          <div class="banner banner-readonly" role="status">
+            <strong>Read-only mode is active.</strong> Browsing, filtering, sorting, and exports are available. Changes to records, views, forms, attachments, and metadata are disabled.
+          </div>
+        {% endif %}
+
+        {% with messages = get_flashed_messages(with_categories=true) %}
+          {% if messages %}
+            {% for category, msg in messages %}
+              <div class="banner {% if category == 'error' %}banner-error{% elif category == 'warning' %}banner-warn{% else %}banner-success{% endif %}" role="alert">
+                {{ msg }}
+              </div>
+            {% endfor %}
+          {% endif %}
+        {% endwith %}
+
+        {% block content %}{% endblock %}
+      </main>
+    </div>
+  </div>
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>

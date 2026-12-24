@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% block title %}{{ "Edit Form" if form else "New Form" }}: {{ table.name }}{% endblock %}
+
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">{{ "Edit Custom Form" if form else "Build Custom Form" }}</h1>
+      <p class="page-subtitle">Target table: <span class="mono">{{ table.name }}</span> · Server-side validation always applies.</p>
+    </div>
+    <a class="btn" href="{{ url_for('fieldbase.table_forms', table_name=table.name) }}">Back to Forms</a>
+  </div>
+
+  <form method="post" id="formBuilderForm" class="card">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+    <input type="hidden" name="fields_json" id="fieldsJsonInput" value="" />
+    <input type="hidden" name="attachment_fields_json" id="attachmentFieldsJsonInput" value="" />
+
+    <div class="form-grid">
+      <div class="field-block">
+        <label class="field-label" for="formName">Form Name</label>
+        <input id="formName" type="text" name="name" value="{{ form.name if form else '' }}" required maxlength="100" placeholder="e.g., Contact Entry Form" />
+      </div>
+      <div class="field-block">
+        <label class="field-label" for="formDesc">Description (optional)</label>
+        <input id="formDesc" type="text" name="description" value="{{ fcfg.get('description', '') }}" maxlength="400" placeholder="Guidance shown at top of the form" />
+      </div>
+    </div>
+
+    <div class="card" style="background:#faf9f6;">
+      <h2 class="card-title">Form Fields (order, sections, editors, flags)</h2>
+      <p class="muted" style="margin-top:0;font-size:12.5px;">
+        SQLite has no native boolean, date, audio, or image column types. Choose an editor below as a UI hint; stored SQLite values are preserved safely.
+        Generated and BLOB columns remain read-only.
+      </p>
+      <div id="builderFieldList">
+        {% for f in fcfg.get('fields', []) %}
+          {% set col = table.column_map.get(f.column) %}
+          <div class="builder-row" data-column="{{ f.column }}">
+            <div>
+              <div class="mono" style="font-weight:600;">{{ f.column }}</div>
+              {% if col %}
+                <div class="type-label">{{ col.display_type }}{% if col.is_pk %} · PK{% endif %}{% if col.is_generated %} · GEN{% endif %}</div>
+              {% endif %}
+            </div>
+            <input type="text" data-b="label" value="{{ f.label }}" placeholder="Label" aria-label="Field label" />
+            <input type="text" data-b="section" value="{{ f.section or 'General' }}" placeholder="Section" aria-label="Section name" />
+            <div>
+              <select data-b="editor" aria-label="Editor type" style="width:100%;">
+                {% for ed_key, ed_lbl in editor_choices %}
+                  <option value="{{ ed_key }}" {% if f.editor == ed_key %}selected{% endif %}>{{ ed_lbl }}</option>
+                {% endfor %}
+              </select>
+              <div class="builder-select-opts" style="margin-top:4px;font-size:11.5px;{% if f.editor not in ('select', 'multiselect') %}display:none;{% endif %}">
+                <input type="text" data-b="choices" value="{{ (f.options.choices|join(', ')) if f.options and f.options.choices else '' }}"
+                       placeholder="Choices (comma-separated, e.g. Low, Medium, High)" style="width:100%;font-size:11.5px;" />
+                <select data-b="display_mode" aria-label="Single choice display style" style="width:100%;margin-top:3px;font-size:11.5px;{% if f.editor != 'select' %}display:none;{% endif %}">
+                  <option value="dropdown" {% if not f.options or f.options.get('display_mode', 'dropdown') != 'radio' %}selected{% endif %}>Display: Dropdown selector</option>
+                  <option value="radio" {% if f.options and f.options.get('display_mode') == 'radio' %}selected{% endif %}>Display: Radio buttons</option>
+                </select>
+              </div>
+              <div class="builder-range-opts" style="margin-top:4px;font-size:11.5px;display:{% if f.editor == 'range' %}grid{% else %}none{% endif %};grid-template-columns:repeat(4,minmax(56px,1fr));gap:4px;">
+                <label style="display:block;">Min<input type="number" step="any" data-b="range_min" value="{{ f.options.get('min', 0) if f.options else 0 }}" style="width:100%;font-size:11px;" /></label>
+                <label style="display:block;">Max<input type="number" step="any" data-b="range_max" value="{{ f.options.get('max', 100) if f.options else 100 }}" style="width:100%;font-size:11px;" /></label>
+                <label style="display:block;">Step / Stage<input type="number" step="any" min="0.0001" data-b="range_step" value="{{ f.options.get('step', 1) if f.options else 1 }}" style="width:100%;font-size:11px;" /></label>
+                <label style="display:block;">Unit<input type="text" maxlength="16" data-b="range_unit" value="{{ f.options.get('unit', '') if f.options else '' }}" placeholder="%" style="width:100%;font-size:11px;" /></label>
+                <label style="grid-column:span 2;display:inline-flex;gap:4px;align-items:center;"><input type="checkbox" data-b="range_show_value" {% if not f.options or f.options.get('show_value', True) %}checked{% endif %} /> Show value</label>
+                <label style="grid-column:span 2;display:inline-flex;gap:4px;align-items:center;"><input type="checkbox" data-b="range_show_input" {% if not f.options or f.options.get('show_number_input', True) %}checked{% endif %} /> Exact number box</label>
+              </div>
+              <div class="builder-file-opts" style="margin-top:4px;font-size:11.5px;display:{% if f.editor in ('file', 'camera', 'audio', 'video', 'signature') %}grid{% else %}none{% endif %};grid-template-columns:repeat(2,minmax(90px,1fr));gap:4px;">
+                <label style="display:block;grid-column:span 2;">MIME types (comma-separated)<input type="text" data-b="allowed_mime_types" value="{{ (f.options.allowed_mime_types|join(', ')) if f.options and f.options.get('allowed_mime_types') else '' }}" placeholder="application/pdf, image/*" style="width:100%;font-size:11px;" /></label>
+                <label style="display:block;">Extensions<input type="text" data-b="allowed_extensions" value="{{ (f.options.allowed_extensions|join(', ')) if f.options and f.options.get('allowed_extensions') else '' }}" placeholder=".pdf, .png" style="width:100%;font-size:11px;" /></label>
+                <label style="display:block;">Max MB<input type="number" step="0.5" min="0.5" max="500" data-b="max_file_size_mb" value="{{ f.options.get('max_file_size_mb', 25) if f.options else 25 }}" style="width:100%;font-size:11px;" /></label>
+                <label style="display:inline-flex;gap:4px;align-items:center;"><input type="checkbox" data-b="multiple" {% if f.options and f.options.get('multiple') %}checked{% endif %} /> Multiple files</label>
+                <select data-b="storage_mode" aria-label="Storage mode" style="font-size:11px;">
+                  <option value="managed" {% if not f.options or f.options.get('storage_mode', 'managed') != 'blob' %}selected{% endif %}>Managed dir</option>
+                  <option value="blob" {% if f.options and f.options.get('storage_mode') == 'blob' %}selected{% endif %}>SQLite BLOB</option>
+                </select>
+              </div>
+            </div>
+            <input type="text" data-b="help_text" value="{{ f.help_text or '' }}" placeholder="Help text" aria-label="Help text" style="min-width:120px;" />
+            <div style="font-size:12px;white-space:nowrap;">
+              <label style="display:block;"><input type="checkbox" data-b="required" {% if f.required %}checked{% endif %} /> Required</label>
+              <label style="display:block;"><input type="checkbox" data-b="readonly" {% if f.readonly or (col and not col.is_writable) %}checked{% endif %} /> Read-only</label>
+            </div>
+            <div class="toolbar-group">
+              <button type="button" class="btn btn-sm" data-act="up" title="Move up" aria-label="Move field up">↑</button>
+              <button type="button" class="btn btn-sm" data-act="down" title="Move down" aria-label="Move field down">↓</button>
+              <button type="button" class="btn btn-sm btn-danger" data-act="remove" title="Remove field" aria-label="Remove field">×</button>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="card" style="background:#faf9f6;">
+      <div class="toolbar" style="margin-bottom:8px;">
+        <h2 class="card-title" style="margin:0;">Attachment Fields (managed directory)</h2>
+        <button type="button" class="btn btn-sm" id="addAttFieldBtn">+ Add Attachment Field</button>
+      </div>
+      <p class="muted" style="margin-top:0;font-size:12px;">
+        Files are saved in <span class="mono">{{ attachments_dirname }}/</span> and tracked in <span class="mono">{{ config.metadata_tables.attachments }}</span>.
+      </p>
+      <div id="builderAttachmentList">
+        {% for af in fcfg.get('attachment_fields', []) %}
+          <div class="filter-row att-builder-row">
+            <input type="text" data-a="name" value="{{ af.name }}" placeholder="field_key" />
+            <input type="text" data-a="label" value="{{ af.label }}" placeholder="Display label" />
+            <input type="text" data-a="section" value="{{ af.section or 'Attachments' }}" placeholder="Section" />
+            <label><input type="checkbox" data-a="multiple" {% if af.multiple %}checked{% endif %} /> Allow multiple</label>
+            <button type="button" class="btn btn-sm remove-att-row">Remove</button>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="toolbar-group">
+      <button type="submit" name="action" value="preview" class="btn">Preview Form</button>
+      <button type="submit" name="action" value="save" class="btn btn-primary">Save Form</button>
+      <a class="btn" href="{{ url_for('fieldbase.table_forms', table_name=table.name) }}">Cancel</a>
+    </div>
+  </form>
+{% endblock %}

@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% block title %}Create New Table{% endblock %}
+
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">Create New Table</h1>
+      <p class="page-subtitle">Define columns using structured types and picker hints. No raw SQL execution required.</p>
+    </div>
+    <a class="btn" href="{{ url_for('fieldbase.index') }}">Cancel</a>
+  </div>
+
+  <form method="post" action="{{ url_for('fieldbase.table_new') }}" class="card">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+
+    <div class="field-block" style="max-width:420px;">
+      <label class="field-label" for="newTableName">Table Name</label>
+      <input id="newTableName" type="text" name="table_name" required maxlength="64" placeholder="e.g., field_logs" />
+      <span class="field-help">Cannot start with <span class="mono">sqlite_</span> or collide with existing objects.</span>
+    </div>
+
+    <div class="card" style="background:#faf9f6;">
+      <h2 class="card-title">Columns</h2>
+      <p class="muted" style="margin-top:0;font-size:12px;">
+        SQLite stores values using NULL, INTEGER, REAL, TEXT, and BLOB. Declared types such as DATE, TIME, COLOR, FILE, IMAGE, AUDIO, or VIDEO act as form picker hints.
+      </p>
+      <div id="newTableCols">
+        {% for idx in range(5) %}
+          <div class="schema-col-block" style="border:1px solid var(--border);border-radius:6px;padding:8px;margin-bottom:8px;background:#fff;">
+            <div class="filter-row" style="margin:0;">
+              <input type="text" name="col_name" placeholder="column_name" value="{{ 'id' if idx == 0 else ('title' if idx == 1 else '') }}" aria-label="Column name" />
+              <select name="col_type" class="schema-type-select" aria-label="Column declared type">
+                {% for dt in declared_types %}
+                  <option value="{{ dt }}" {% if (idx == 0 and dt == 'INTEGER') or (idx == 1 and dt == 'TEXT') %}selected{% endif %}>{{ dt }}</option>
+                {% endfor %}
+              </select>
+              <input type="text" name="col_default" placeholder="Default (optional)" aria-label="Default value" />
+              <label><input type="checkbox" name="col_pk" value="{{ idx }}" {% if idx == 0 %}checked{% endif %} /> PK</label>
+              <label><input type="checkbox" name="col_auto" value="{{ idx }}" {% if idx == 0 %}checked{% endif %} /> Autoinc</label>
+              <label><input type="checkbox" name="col_notnull" value="{{ idx }}" {% if idx == 1 %}checked{% endif %} /> NOT NULL</label>
+            </div>
+            <div class="schema-opt-range" style="display:none;margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;font-size:12px;">
+              <label>Min<input type="number" step="any" name="col_range_min_{{ idx }}" value="0" style="width:100%;" /></label>
+              <label>Max<input type="number" step="any" name="col_range_max_{{ idx }}" value="100" style="width:100%;" /></label>
+              <label>Step / Stage<input type="number" step="any" min="0.0001" name="col_range_step_{{ idx }}" value="1" style="width:100%;" /></label>
+              <label>Unit<input type="text" maxlength="16" name="col_range_unit_{{ idx }}" placeholder="%, kg, pts" style="width:100%;" /></label>
+              <label style="display:inline-flex;align-items:center;gap:5px;padding-top:16px;"><input type="checkbox" name="col_range_show_value_{{ idx }}" value="1" checked /> Show value</label>
+              <label style="display:inline-flex;align-items:center;gap:5px;padding-top:16px;"><input type="checkbox" name="col_range_show_input_{{ idx }}" value="1" checked /> Exact number box</label>
+            </div>
+            <div class="schema-opt-select" style="display:none;margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);gap:8px;font-size:12px;flex-wrap:wrap;align-items:end;">
+              <label style="flex:1;min-width:220px;">Choices (comma-separated)<input type="text" name="col_choices_{{ idx }}" placeholder="Low, Medium, High" style="width:100%;" /></label>
+              <label class="schema-opt-display-mode" style="min-width:170px;">Display style
+                <select name="col_display_mode_{{ idx }}" style="width:100%;">
+                  <option value="dropdown">Dropdown selector</option>
+                  <option value="radio">Radio buttons</option>
+                </select>
+              </label>
+            </div>
+            <div class="schema-opt-file" style="display:none;margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;font-size:12px;">
+              <label>Allowed MIME types<input type="text" name="col_mime_types_{{ idx }}" placeholder="application/pdf, image/*" style="width:100%;" /></label>
+              <label>Allowed extensions<input type="text" name="col_allowed_exts_{{ idx }}" placeholder=".pdf, .png, .jpg" style="width:100%;" /></label>
+              <label>Max size (MB)<input type="number" step="0.5" min="0.5" max="500" name="col_max_mb_{{ idx }}" value="25" style="width:100%;" /></label>
+              <label>Storage mode
+                <select name="col_storage_mode_{{ idx }}" style="width:100%;">
+                  <option value="managed">Managed folder (recommended)</option>
+                  <option value="blob">SQLite BLOB</option>
+                </select>
+              </label>
+              <label style="display:inline-flex;align-items:center;gap:5px;padding-top:16px;"><input type="checkbox" name="col_multiple_{{ idx }}" value="1" /> Allow multiple</label>
+            </div>
+          </div>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="toolbar-group">
+      <button type="submit" class="btn btn-primary">Create Table</button>
+      <a class="btn" href="{{ url_for('fieldbase.index') }}">Cancel</a>
+    </div>
+  </form>
+{% endblock %}

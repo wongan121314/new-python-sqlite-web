@@ -1,0 +1,311 @@
+{% extends "base.html" %}
+{% block title %}Schema: {{ table.name }}{% endblock %}
+
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1 class="page-title mono">{{ table.name }}</h1>
+      <p class="page-subtitle">
+        {{ table.kind|upper }} · {{ table.columns|length }} columns · {{ total_rows }} rows
+        {% if table.without_rowid %} · WITHOUT ROWID{% endif %}
+        {% if table.is_strict %} · STRICT{% endif %}
+      </p>
+    </div>
+    <div class="toolbar-group">
+      {% if table.kind == 'table' and not table.is_internal and not table.is_metadata %}
+        <a class="btn btn-primary" href="{{ url_for('fieldbase.table_relationships', table_name=table.name) }}">Relationships (1:N / N:M)</a>
+      {% endif %}
+      <a class="btn" href="{{ url_for('fieldbase.table_data', table_name=table.name) }}">Browse Data</a>
+    </div>
+  </div>
+
+  <nav class="tabs" aria-label="Table sections">
+    <a class="tab" href="{{ url_for('fieldbase.table_data', table_name=table.name) }}">Data</a>
+    <a class="tab" href="{{ url_for('fieldbase.table_views', table_name=table.name) }}">Views</a>
+    <a class="tab" href="{{ url_for('fieldbase.table_forms', table_name=table.name) }}">Forms</a>
+    <a class="tab active" href="{{ url_for('fieldbase.table_schema', table_name=table.name) }}">Schema</a>
+    <a class="tab" href="{{ url_for('fieldbase.table_io', table_name=table.name) }}">Import / Export</a>
+  </nav>
+
+  {% if table.row_edit_warning %}
+    <div class="banner banner-warn">{{ table.row_edit_warning }}</div>
+  {% endif %}
+
+  <div class="banner banner-readonly">
+    SQLite stores values using five native storage classes: <strong>NULL, INTEGER, REAL, TEXT, and BLOB</strong>.
+    Declared column type names below (including date, boolean, or custom names) are treated as hints/affinities rather than strict native types.
+  </div>
+
+  <div class="card">
+    <h2 class="card-title">Columns</h2>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Name</th>
+            <th>Declared Type</th>
+            <th>Affinity Hint</th>
+            <th>Nullable</th>
+            <th>Default</th>
+            <th>Primary Key</th>
+            <th>Notes</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for col in table.columns %}
+            <tr>
+              <td class="mono muted">{{ col.cid }}</td>
+              <td class="mono" style="font-weight:600;">{{ col.name }}</td>
+              <td class="mono">{{ col.display_type }}</td>
+              <td class="mono muted">{{ col.affinity }}</td>
+              <td>{{ "NO" if col.notnull else "YES" }}</td>
+              <td class="mono">{{ col.default_value if col.default_value is not none else "—" }}</td>
+              <td>
+                {% if col.is_pk %}
+                  <span class="mono" style="font-weight:600;">PK #{{ col.pk_position }}</span>
+                {% else %}
+                  <span class="muted">—</span>
+                {% endif %}
+              </td>
+              <td class="muted" style="font-size:12px;">
+                {% if col.is_auto_pk %}Auto-assigned{% endif %}
+                {% if col.is_generated %}Generated (read-only){% endif %}
+                {% if col.hidden == 1 %}Hidden{% endif %}
+                {% if col.name in table.fk_by_column %}
+                  FK → <span class="mono">{{ table.fk_by_column[col.name].target_table }}.{{ table.fk_by_column[col.name].to_column or 'PK' }}</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  {% if table.foreign_keys %}
+    <div class="card">
+      <h2 class="card-title">Foreign Keys</h2>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Column</th>
+              <th>Referenced Table</th>
+              <th>Referenced Column</th>
+              <th>ON UPDATE</th>
+              <th>ON DELETE</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for fk in table.foreign_keys %}
+              <tr>
+                <td class="mono">{{ fk.from_column }}</td>
+                <td><a class="mono" href="{{ url_for('fieldbase.table_schema', table_name=fk.target_table) }}">{{ fk.target_table }}</a></td>
+                <td class="mono">{{ fk.to_column or "(primary key)" }}</td>
+                <td class="mono">{{ fk.on_update }}</td>
+                <td class="mono">{{ fk.on_delete }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  {% endif %}
+
+  {% if table.indexes %}
+    <div class="card">
+      <h2 class="card-title">Indexes</h2>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Name</th>
+              <th>Unique</th>
+              <th>Columns</th>
+              <th>Origin</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for idx in table.indexes %}
+              <tr>
+                <td class="mono">{{ idx.name }}</td>
+                <td>{{ "YES" if idx.unique else "NO" }}</td>
+                <td class="mono">{{ idx.columns|join(', ') }}</td>
+                <td class="mono muted">{{ idx.origin }}{% if idx.partial %} (partial){% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  {% endif %}
+
+  {% if table.sql %}
+    <div class="card">
+      <h2 class="card-title">Definition SQL</h2>
+      <pre class="code-block">{{ table.sql }}</pre>
+    </div>
+  {% endif %}
+
+  {% if not read_only_mode and table.can_insert %}
+    <div class="card">
+      <h2 class="card-title">Manage Table Structure</h2>
+
+      <form method="post" action="{{ url_for('fieldbase.table_rename_route', table_name=table.name) }}" class="filter-row" style="margin-bottom:14px;">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+        <label class="field-label" for="renameTableInput" style="min-width:110px;">Rename table</label>
+        <input id="renameTableInput" type="text" name="new_name" value="{{ table.name }}" required maxlength="64" />
+        <button type="submit" class="btn btn-sm">Rename Table</button>
+      </form>
+
+      <form method="post" action="{{ url_for('fieldbase.column_add_route', table_name=table.name) }}" class="schema-col-block" style="margin-bottom:14px;padding:10px;border:1px solid var(--border);border-radius:6px;background:#faf9f6;">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+        <div class="filter-row" style="margin:0;">
+          <label class="field-label" for="addColName" style="min-width:110px;">Add column</label>
+          <input id="addColName" type="text" name="column_name" placeholder="new_column" required maxlength="64" />
+          <select name="declared_type" class="schema-type-select" aria-label="Column declared type">
+            {% for dt in declared_types %}
+              <option value="{{ dt }}">{{ dt }}</option>
+            {% endfor %}
+          </select>
+          <input type="text" name="default_value" placeholder="Default (optional)" />
+          <button type="submit" class="btn btn-sm btn-primary">+ Add Column</button>
+        </div>
+        <div class="schema-opt-range" style="display:none;margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;font-size:12px;">
+          <label>Min<input type="number" step="any" name="range_min" value="0" style="width:100%;" /></label>
+          <label>Max<input type="number" step="any" name="range_max" value="100" style="width:100%;" /></label>
+          <label>Step / Stage<input type="number" step="any" min="0.0001" name="range_step" value="1" style="width:100%;" /></label>
+          <label>Unit<input type="text" maxlength="16" name="range_unit" placeholder="%, kg, pts" style="width:100%;" /></label>
+          <label style="display:inline-flex;align-items:center;gap:5px;padding-top:16px;"><input type="checkbox" name="range_show_value" value="1" checked /> Show value</label>
+          <label style="display:inline-flex;align-items:center;gap:5px;padding-top:16px;"><input type="checkbox" name="range_show_input" value="1" checked /> Exact number box</label>
+        </div>
+        <div class="schema-opt-select" style="display:none;margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);gap:8px;font-size:12px;flex-wrap:wrap;align-items:end;">
+          <label style="flex:1;min-width:220px;">Choices (comma-separated)<input type="text" name="choices" placeholder="Low, Medium, High" style="width:100%;" /></label>
+          <label class="schema-opt-display-mode" style="min-width:170px;">Display style
+            <select name="display_mode" style="width:100%;">
+              <option value="dropdown">Dropdown selector</option>
+              <option value="radio">Radio buttons</option>
+            </select>
+          </label>
+        </div>
+        <div class="schema-opt-file" style="display:none;margin-top:8px;padding-top:8px;border-top:1px dashed var(--border);grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;font-size:12px;">
+          <label>Allowed MIME types<input type="text" name="mime_types" placeholder="application/pdf, image/*" style="width:100%;" /></label>
+          <label>Allowed extensions<input type="text" name="allowed_exts" placeholder=".pdf, .png, .jpg" style="width:100%;" /></label>
+          <label>Max size (MB)<input type="number" step="0.5" min="0.5" max="500" name="max_mb" value="25" style="width:100%;" /></label>
+          <label>Storage mode
+            <select name="storage_mode" style="width:100%;">
+              <option value="managed">Managed folder (recommended)</option>
+              <option value="blob">SQLite BLOB</option>
+            </select>
+          </label>
+          <label style="display:inline-flex;align-items:center;gap:5px;padding-top:16px;"><input type="checkbox" name="multiple" value="1" /> Allow multiple</label>
+        </div>
+      </form>
+
+      <div style="margin-bottom:14px;padding:10px;border:1px solid var(--border);border-radius:6px;background:#faf9f6;">
+        <h3 style="margin:0 0 8px;font-size:13.5px;">Column Field Options (Range, Choices, File MIME Types)</h3>
+        <p class="muted" style="margin:0 0 10px;font-size:12px;">Configure picker behavior for existing columns directly here. Saved options automatically apply to Add/Edit Record forms and the Form Builder.</p>
+        {% set configurable_cols = [] %}
+        {% for col in table.columns %}
+          {% set ed = editor_map.get(col.name, 'text') %}
+          {% if ed in ('range', 'select', 'multiselect', 'file', 'camera', 'audio', 'video', 'signature') %}
+            {% set _ = configurable_cols.append((col, ed)) %}
+          {% endif %}
+        {% endfor %}
+        {% if configurable_cols %}
+          {% for col, ed in configurable_cols %}
+            {% set opts = field_options.get(col.name, {}) %}
+            <form method="post" action="{{ url_for('fieldbase.column_options_route', table_name=table.name) }}" style="border:1px solid var(--border);border-radius:5px;padding:8px;margin-bottom:8px;background:#fff;">
+              <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+              <input type="hidden" name="column_name" value="{{ col.name }}" />
+              <input type="hidden" name="editor" value="{{ ed }}" />
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                <div><strong class="mono">{{ col.name }}</strong> <span class="type-label">{{ col.display_type }} · {{ ed }}</span></div>
+                <button type="submit" class="btn btn-sm btn-primary">Save Options</button>
+              </div>
+              {% if ed == 'range' %}
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;font-size:12px;">
+                  <label>Min<input type="number" step="any" name="range_min" value="{{ opts.get('min', 0) }}" style="width:100%;" /></label>
+                  <label>Max<input type="number" step="any" name="range_max" value="{{ opts.get('max', 100) }}" style="width:100%;" /></label>
+                  <label>Step / Stage<input type="number" step="any" min="0.0001" name="range_step" value="{{ opts.get('step', 1) }}" style="width:100%;" /></label>
+                  <label>Unit<input type="text" maxlength="16" name="range_unit" value="{{ opts.get('unit', '') }}" placeholder="%, kg, pts" style="width:100%;" /></label>
+                  <label style="display:inline-flex;align-items:center;gap:5px;padding-top:16px;"><input type="checkbox" name="range_show_value" value="1" {% if opts.get('show_value', True) %}checked{% endif %} /> Show value</label>
+                  <label style="display:inline-flex;align-items:center;gap:5px;padding-top:16px;"><input type="checkbox" name="range_show_input" value="1" {% if opts.get('show_number_input', True) %}checked{% endif %} /> Exact number box</label>
+                </div>
+              {% elif ed in ('select', 'multiselect') %}
+                <div style="display:flex;gap:8px;font-size:12px;flex-wrap:wrap;align-items:end;">
+                  <label style="flex:1;min-width:220px;">Choices (comma-separated)<input type="text" name="choices" value="{{ opts.get('choices', [])|join(', ') }}" placeholder="Low, Medium, High" style="width:100%;" /></label>
+                  {% if ed == 'select' %}
+                    <label style="min-width:170px;">Display style
+                      <select name="display_mode" style="width:100%;">
+                        <option value="dropdown" {% if opts.get('display_mode', 'dropdown') != 'radio' %}selected{% endif %}>Dropdown selector</option>
+                        <option value="radio" {% if opts.get('display_mode') == 'radio' %}selected{% endif %}>Radio buttons</option>
+                      </select>
+                    </label>
+                  {% endif %}
+                </div>
+              {% elif ed in ('file', 'camera', 'audio', 'video', 'signature') %}
+                <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;font-size:12px;">
+                  <label>Allowed MIME types<input type="text" name="mime_types" value="{{ opts.get('allowed_mime_types', [])|join(', ') }}" placeholder="application/pdf, image/*" style="width:100%;" /></label>
+                  <label>Allowed extensions<input type="text" name="allowed_exts" value="{{ opts.get('allowed_extensions', [])|join(', ') }}" placeholder=".pdf, .png, .jpg" style="width:100%;" /></label>
+                  <label>Max size (MB)<input type="number" step="0.5" min="0.5" max="500" name="max_mb" value="{{ opts.get('max_file_size_mb', 25) }}" style="width:100%;" /></label>
+                  <label>Storage mode
+                    <select name="storage_mode" style="width:100%;">
+                      <option value="managed" {% if opts.get('storage_mode', 'managed') != 'blob' %}selected{% endif %}>Managed folder</option>
+                      <option value="blob" {% if opts.get('storage_mode') == 'blob' %}selected{% endif %}>SQLite BLOB</option>
+                    </select>
+                  </label>
+                  <label style="display:inline-flex;align-items:center;gap:5px;padding-top:16px;"><input type="checkbox" name="multiple" value="1" {% if opts.get('multiple') %}checked{% endif %} /> Allow multiple</label>
+                </div>
+              {% endif %}
+            </form>
+          {% endfor %}
+        {% else %}
+          <p class="muted" style="margin:0;font-size:12px;">No RANGE, SELECT, MULTISELECT, FILE, IMAGE, AUDIO, or VIDEO columns in this table yet. Add one above or configure any column via the Forms tab.</p>
+        {% endif %}
+      </div>
+
+      <div class="filter-row" style="margin-bottom:14px;">
+        <form method="post" action="{{ url_for('fieldbase.column_rename_route', table_name=table.name) }}" class="filter-row" style="margin:0;">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+          <label class="field-label" style="min-width:110px;">Rename column</label>
+          <select name="old_name" aria-label="Column to rename">
+            {% for col in table.columns %}<option value="{{ col.name }}">{{ col.name }}</option>{% endfor %}
+          </select>
+          <input type="text" name="new_name" placeholder="new_name" required maxlength="64" />
+          <button type="submit" class="btn btn-sm">Rename</button>
+        </form>
+      </div>
+
+      <form method="post" action="{{ url_for('fieldbase.column_drop_route', table_name=table.name) }}" class="filter-row" style="margin-bottom:18px;" data-confirm="Drop the selected column and its data from '{{ table.name }}'?">
+        <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+        <label class="field-label" style="min-width:110px;">Drop column</label>
+        <select name="column_name" aria-label="Column to drop">
+          {% for col in table.columns %}
+            {% if not col.is_pk %}<option value="{{ col.name }}">{{ col.name }}</option>{% endif %}
+          {% endfor %}
+        </select>
+        <button type="submit" class="btn btn-sm btn-danger">Drop Column</button>
+      </form>
+
+      <div style="padding-top:12px;border-top:1px solid var(--border);">
+        {% if is_locked %}
+          <div class="banner banner-warn" style="margin:0;">
+            Deletion is <strong>locked</strong> for <span class="mono">{{ table.name }}</span>.
+            <a href="{{ url_for('fieldbase.settings_hub') }}">Unlock it in Settings</a> before deleting.
+          </div>
+        {% else %}
+          <form method="post" action="{{ url_for('fieldbase.table_delete_route', table_name=table.name) }}" data-confirm="Permanently delete table '{{ table.name }}' and all of its rows?">
+            <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+            <label style="display:inline-flex;align-items:center;gap:6px;margin-right:12px;cursor:pointer;">
+              <input type="checkbox" name="confirm_delete" value="yes" required />
+              <span>Confirm permanently deleting table <strong class="mono">{{ table.name }}</strong> and all records</span>
+            </label>
+            <button type="submit" class="btn btn-sm btn-danger">Delete Table</button>
+          </form>
+        {% endif %}
+      </div>
+    </div>
+  {% endif %}
+{% endblock %}

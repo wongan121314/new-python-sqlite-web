@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block title %}CSV Preview &amp; Mapping: {{ table.name }}{% endblock %}
+
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">Preview &amp; Map CSV</h1>
+      <p class="page-subtitle">
+        Destination: <span class="mono">{{ table.name }}</span> · {{ total_rows }} data row{{ "" if total_rows == 1 else "s" }} detected ({{ encoding }})
+      </p>
+    </div>
+    <a class="btn" href="{{ url_for('fieldbase.table_io', table_name=table.name) }}">Upload Different CSV</a>
+  </div>
+
+  {% if report %}
+    {% if report.errors %}
+      <div class="banner banner-error">
+        <strong>Validation found {{ report.error_count }} error{{ "" if report.error_count == 1 else "s" }}.</strong>
+        No rows were written to the database.
+        <div class="table-wrap" style="margin-top:10px;">
+          <table class="data-table">
+            <thead><tr><th>Row</th><th>Column</th><th>Message</th></tr></thead>
+            <tbody>
+              {% for err in report.errors %}
+                <tr>
+                  <td class="mono">{{ err.row }}</td>
+                  <td class="mono">{{ err.column }}</td>
+                  <td>{{ err.message }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    {% elif report.dry_run %}
+      <div class="banner banner-success">
+        <strong>Dry-run passed!</strong> All {{ report.valid_rows }} rows validated cleanly. Click <strong>Commit Import</strong> to insert inside a single transaction.
+      </div>
+    {% endif %}
+  {% endif %}
+
+  <form method="post" action="{{ url_for('fieldbase.import_csv', table_name=table.name) }}" class="card">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+    <input type="hidden" name="step" value="commit" />
+    <input type="hidden" name="encoding" value="{{ encoding }}" />
+    <input type="hidden" name="delimiter" value="{{ '\\t' if delimiter == '\t' else delimiter }}" />
+    <input type="hidden" name="has_header" value="{{ '1' if has_header else '0' }}" />
+
+    <h2 class="card-title">Column Mapping</h2>
+    <div class="table-wrap" style="margin-bottom:16px;">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>CSV Column</th>
+            <th>Sample Value (row 1)</th>
+            <th>Target SQLite Column</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for h in headers %}
+            {% set cidx = loop.index0 %}
+            <tr>
+              <td class="mono" style="font-weight:600;">{{ h }}</td>
+              <td class="muted">{{ preview_rows[0][cidx] if preview_rows and cidx < preview_rows[0]|length else "—" }}</td>
+              <td>
+                <select name="map_{{ cidx }}" aria-label="Map {{ h }} to SQLite column">
+                  <option value="">— Skip column —</option>
+                  {% for col in writable_columns %}
+                    <option value="{{ col.name }}" {% if suggested_mapping.get(cidx) == col.name %}selected{% endif %}>
+                      {{ col.name }} ({{ col.display_type }}{% if col.notnull and col.default_value is none and not col.is_auto_pk %}, required{% endif %})
+                    </option>
+                  {% endfor %}
+                </select>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="toolbar-group">
+      <button type="submit" name="action" value="validate" class="btn">Validate Only (Dry Run)</button>
+      <button type="submit" name="action" value="commit" class="btn btn-primary">Commit Import ({{ total_rows }} rows)</button>
+    </div>
+  </form>
+
+  <div class="card">
+    <h2 class="card-title">Data Preview (first {{ preview_rows|length }} rows)</h2>
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>{% for h in headers %}<th class="mono">{{ h }}</th>{% endfor %}</tr>
+        </thead>
+        <tbody>
+          {% for row in preview_rows %}
+            <tr>{% for cell in row %}<td>{{ cell }}</td>{% endfor %}</tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+{% endblock %}

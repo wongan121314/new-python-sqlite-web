@@ -1,0 +1,673 @@
+{
+  "db_name": "sample.sqlite",
+  "tables": [
+    {
+      "name": "contacts",
+      "kind": "table",
+      "without_rowid": false,
+      "has_rowid": true,
+      "pk_names": [
+        "id"
+      ],
+      "warning": null,
+      "sql": "CREATE TABLE contacts (\n                    id INTEGER PRIMARY KEY AUTOINCREMENT,\n                    full_name TEXT NOT NULL,\n                    email TEXT,\n                    role TEXT,\n                    organization_id INTEGER REFERENCES organizations(id) ON DELETE SET NULL,\n                    is_primary INTEGER DEFAULT 0,\n                    score REAL,\n                    avatar_blob BLOB,\n                    notes TEXT,\n                    created_at TEXT DEFAULT CURRENT_TIMESTAMP\n                )",
+      "columns": [
+        {
+          "cid": 0,
+          "name": "id",
+          "declared_type": "INTEGER",
+          "affinity": "INTEGER",
+          "notnull": false,
+          "default_value": null,
+          "pk_position": 1,
+          "is_auto_pk": true
+        },
+        {
+          "cid": 1,
+          "name": "full_name",
+          "declared_type": "TEXT",
+          "affinity": "TEXT",
+          "notnull": true,
+          "default_value": null,
+          "pk_position": 0,
+          "is_auto_pk": false
+        },
+        {
+          "cid": 2,
+          "name": "email",
+          "declared_type": "TEXT",
+          "affinity": "TEXT",
+          "notnull": false,
+          "default_value": null,
+          "pk_position": 0,
+          "is_auto_pk": false
+        },
+        {
+          "cid": 3,
+          "name": "role",
+          "declared_type": "TEXT",
+          "affinity": "TEXT",
+          "notnull": false,
+          "default_value": null,
+          "pk_position": 0,
+          "is_auto_pk": false
+        },
+        {
+          "cid": 4,
+          "name": "organization_id",
+          "declared_type": "INTEGER",
+          "affinity": "INTEGER",
+          "notnull": false,
+          "default_value": null,
+          "pk_position": 0,
+          "is_auto_pk": false
+        },
+        {
+          "cid": 5,
+          "name": "is_primary",
+          "declared_type": "INTEGER",
+          "affinity": "INTEGER",
+          "notnull": false,
+          "default_value": "0",
+          "pk_position": 0,
+          "is_auto_pk": false
+        },
+        {
+          "cid": 6,
+          "name": "score",
+          "declared_type": "REAL",
+          "affinity": "REAL",
+          "notnull": false,
+          "default_value": null,
+          "pk_position": 0,
+          "is_auto_pk": false
+        },
+        {
+          "cid": 7,
+          "name": "avatar_blob",
+          "declared_type": "BLOB",
+          "affinity": "BLOB",
+          "notnull": false,
+          "default_value": null,
+          "pk_position": 0,
+          "is_auto_pk": false
+        },
+        {
+          "cid": 8,
+          "name": "notes",
+          "declared_type": "TEXT",
+          "affinity": "TEXT",
+          "notnull": false,
+          "default_value": null,
+          "pk_position": 0,
+          "is_auto_pk": false
+        },
+        {
+          "cid": 9,
+          "name": "created_at",
+          "declared_type": "TEXT",
+          "affinity": "TEXT",
+          "notnull": false,
+          "default_value": "CURRENT_TIMESTAMP",
+          "pk_position": 0,
+          "is_auto_pk": false
+        }
+      ],
+      "foreign_keys": [
+        {
+          "from_column": "organization_id",
+          "target_table": "organizations",
+          "to_column": "id",
+          "on_delete": "SET NULL"
+        }
+      ],
+      "rows": [
+        {
+          "id": 1,
+          "full_name": "Elena Ortiz",
+          "email": "elena@northwind.example",
+          "role": "Field Director",
+          "organization_id": 1,
+          "is_primary": 1,
+          "score": 9.4,
+          "avatar_blob": {
+            "__blob__": true,
+            "bytes": 70
+          },
+          "notes": "Leads watershed sampling across three basins.",
+          "created_at": "2026-12-22 07:31:36"
+        },
+        {
+          "id": 2,
+          "full_name": "Marcus Chen",
+          "email": "marcus@northwind.example",
+          "role": "Data Archivist",
+          "organization_id": 1,
+          "is_primary": 0,
+          "score": 8.7,
+          "avatar_blob": null,
+          "notes": "Maintains sensor calibration tables.",
+          "created_at": "2026-12-22 07:31:36"
+        },
+        {
+          "id": 3,
+          "full_name": "Priya Nair",
+          "email": "priya@harbor-archive.example",
+          "role": "Curator",
+          "organization_id": 2,
+          "is_primary": 1,
+          "score": 9.8,
+          "avatar_blob": {
+            "__blob__": true,
+            "bytes": 70
+          },
+          "notes": "Oversees oral history digitization.",
+          "created_at": "2026-12-22 07:31:36"
+        },
+        {
+          "id": 4,
+          "full_name": "David Kowalski",
+          "email": "david@redwood-coop.example",
+          "role": "Operations Lead",
+          "organization_id": 3,
+          "is_primary": 1,
+          "score": 8.2,
+          "avatar_blob": null,
+          "notes": "Coordinates quarterly harvest inventory.",
+          "created_at": "2026-12-22 07:31:36"
+        },
+        {
+          "id": 5,
+          "full_name": "Sora Takahashi",
+          "email": "sora@civicsound.example",
+          "role": "Audio Engineer",
+          "organization_id": 4,
+          "is_primary": 1,
+          "score": 9.1,
+          "avatar_blob": null,
+          "notes": "Manages field recorder catalog.",
+          "created_at": "2026-12-22 07:31:36"
+        },
+        {
+          "id": 6,
+          "full_name": "Hannah Brooks",
+          "email": "hannah@harbor-archive.example",
+          "role": "Researcher",
+          "organization_id": 2,
+          "is_primary": 0,
+          "score": 7.9,
+          "avatar_blob": null,
+          "notes": "Checks metadata consistency for legacy collections.",
+          "created_at": "2026-12-22 07:31:36"
+        }
+      ]
+    },
+    {
+      "name": "organizations",
+      "kind": "table",
+      "without_rowid": false,
+      "has_rowid": true,
+      "pk_names": [
+        "id"
+      ],
+      "warning": null,
+      "sql": "CREATE TABLE organizations (\n                    id INTEGER PRIMARY KEY AUTOINCREMENT,\n                    name TEXT NOT NULL UNIQUE,\n                    sector TEXT,\n                    active INTEGER NOT NULL DEFAULT 1,\n                    annual_budget CURRENCY_USD,\n                    website TEXT,\n                    founded_on TEXT\n                )",
+      "columns": [
+        {
+          "cid": 0,
+          "name": "id",
+          "declared_type": "INTEGER",
+          "affinity": "INTEGER",
+          "notnull": false,
+          "default_value": null,
+          "pk_position": 1,
+          "is_auto_pk": true
+        },
+        {
+          "cid": 1,
+          "name": "name",
+          "declared_type": "TEXT",
+          "affinity": "TEXT",
+          "notnull": true,
+          "default_value": null,
+          "pk_position": 0,
+          "is_auto_pk": false
+        },
+        {
+          "cid": 2,
+          "name": "sector",
+          "declared_type": "TEXT",
+          "affinity": "TEXT",
+          "notnull": false,
+          "default_value": null,
+          "pk_position": 0,
+          "is_auto_pk": false
+        },
+        {
+          "cid": 3,
+          "name": "active",
+          "declared_type": "INTEGER",
+          "affinity": "INTEGER",
+          "notnull": true,
+          "default_value": "1",
+          "pk_position": 0,
+          "is_auto_pk": false
+        },
+        {
+          "cid": 4,
+          "name": "annual_budget",
+          "declared_type": "CURRENCY_USD",
+          "affinity": "NUMERIC",
+          "notnull": false,
+          "default_value": null,
+          "pk_position": 0,
+          "is_auto_pk": false
+        },
+        {
+          "cid": 5,
+          "name": "website",
+          "declared_type": "TEXT",
+          "affinity": "TEXT",
+          "notnull": false,
+          "default_value": null,
+          "pk_position": 0,
+          "is_auto_pk": false
+        },
+        {
+          "cid": 6,
+          "name": "founded_on",
+          "declared_type": "TEXT",
+          "affinity": "TEXT",
+          "notnull": false,
+          "default_value": null,
+          "pk_position": 0,
+          "is_auto_pk": false
+        }
+      ],
+      "foreign_keys": [],
+      "rows": [
+        {
+          "id": 1,
+          "name": "Northwind Field Lab",
+          "sector": "Environmental",
+          "active": 1,
+          "annual_budget": 145000,
+          "website": "https://northwind.example",
+          "founded_on": "2018-04-12"
+        },
+        {
+          "id": 2,
+          "name": "Harbor Archive Trust",
+          "sector": "Culture",
+          "active": 1,
+          "annual_budget": 82500.5,
+          "website": "https://harbor-archive.example",
+          "founded_on": "2015-09-01"
+        },
+        {
+          "id": 3,
+          "name": "Redwood Cooperative",
+          "sector": "Agriculture",
+          "active": 1,
+          "annual_budget": 210000,
+          "website": "https://redwood-coop.example",
+          "founded_on": "2020-02-19"
+        },
+        {
+          "id": 4,
+          "name": "Civic Sound Project",
+          "sector": "Media",
+          "active": 0,
+          "annual_budget": 41200,
+          "website": "https://civicsound.example",
+          "founded_on": "2019-11-03"
+        }
+      ]
+    },
+    {
+      "name": "tasks",
+      "kind": "table",
+      "without_rowid": false,
+      "has_rowid": true,
+      "pk_names": [
+        "id"
+      ],
+      "warning": null,
+      "sql": "CREATE TABLE tasks (\n                    id INTEGER PRIMARY KEY AUTOINCREMENT,\n                    title TEXT NOT NULL,\n                    status TEXT NOT NULL DEFAULT 'Open',\n                    priority INTEGER NOT NULL DEFAULT 2,\n                    due_date TEXT,\n                    owner_id INTEGER REFERENCES contacts(id) ON DELETE SET NULL,\n                    estimated_hours REAL,\n                    tags TAGS_LIST,\n                    details TEXT\n                )",
+      "columns": [
+        {
+          "cid": 0,
+          "name": "id",
+          "declared_type": "INTEGER",
+          "affinity": "INTEGER",
+          "notnull": false,
+          "default_value": null,
+          "pk_position": 1,
+          "is_auto_pk": true
+        },
+        {
+          "cid": 1,
+          "name": "title",
+          "declared_type": "TEXT",
+          "affinity": "TEXT",
+          "notnull": true,
+          "default_value": null,
+          "pk_position": 0,
+          "is_auto_pk": false
+        },
+        {
+          "cid": 2,
+          "name": "status",
+          "declared_type": "TEXT",
+          "affinity": "TEXT",
+          "notnull": true,
+          "default_value": "'Open'",
+          "pk_position": 0,
+          "is_auto_pk": false
+        },
+        {
+          "cid": 3,
+          "name": "priority",
+          "declared_type": "INTEGER",
+          "affinity": "INTEGER",
+          "notnull": true,
+          "default_value": "2",
+          "pk_position": 0,
+          "is_auto_pk": false
+        },
+        {
+          "cid": 4,
+          "name": "due_date",
+          "declared_type": "TEXT",
+          "affinity": "TEXT",
+          "notnull": false,
+          "default_value": null,
+          "pk_position": 0,
+          "is_auto_pk": false
+        },
+        {
+          "cid": 5,
+          "name": "owner_id",
+          "declared_type": "INTEGER",
+          "affinity": "INTEGER",
+          "notnull": false,
+          "default_value": null,
+          "pk_position": 0,
+          "is_auto_pk": false
+        },
+        {
+          "cid": 6,
+          "name": "estimated_hours",
+          "declared_type": "REAL",
+          "affinity": "REAL",
+          "notnull": false,
+          "default_value": null,
+          "pk_position": 0,
+          "is_auto_pk": false
+        },
+        {
+          "cid": 7,
+          "name": "tags",
+          "declared_type": "TAGS_LIST",
+          "affinity": "NUMERIC",
+          "notnull": false,
+          "default_value": null,
+          "pk_position": 0,
+          "is_auto_pk": false
+        },
+        {
+          "cid": 8,
+          "name": "details",
+          "declared_type": "TEXT",
+          "affinity": "TEXT",
+          "notnull": false,
+          "default_value": null,
+          "pk_position": 0,
+          "is_auto_pk": false
+        }
+      ],
+      "foreign_keys": [
+        {
+          "from_column": "owner_id",
+          "target_table": "contacts",
+          "to_column": "id",
+          "on_delete": "SET NULL"
+        }
+      ],
+      "rows": [
+        {
+          "id": 1,
+          "title": "Calibrate river gauge #14",
+          "status": "In Progress",
+          "priority": 1,
+          "due_date": "2026-12-28",
+          "owner_id": 1,
+          "estimated_hours": 3.5,
+          "tags": "field,hardware",
+          "details": "Replace battery pack and verify CSV export."
+        },
+        {
+          "id": 2,
+          "title": "Catalog 1978 dockworker tapes",
+          "status": "Open",
+          "priority": 2,
+          "due_date": "2027-01-09",
+          "owner_id": 3,
+          "estimated_hours": 12.0,
+          "tags": "audio,archive",
+          "details": "Attach MP3 review clips once metadata is initialized."
+        },
+        {
+          "id": 3,
+          "title": "Verify winter seed lot counts",
+          "status": "Completed",
+          "priority": 2,
+          "due_date": "2026-12-18",
+          "owner_id": 4,
+          "estimated_hours": 4.0,
+          "tags": "inventory",
+          "details": "Cross-checked with barn ledger."
+        },
+        {
+          "id": 4,
+          "title": "Audit foreign key constraints",
+          "status": "In Progress",
+          "priority": 1,
+          "due_date": "2026-12-24",
+          "owner_id": 2,
+          "estimated_hours": 2.5,
+          "tags": "sqlite,qa",
+          "details": "Ensure orphan contact records are avoided."
+        },
+        {
+          "id": 5,
+          "title": "Prepare board summary PDF",
+          "status": "Open",
+          "priority": 3,
+          "due_date": "2027-01-15",
+          "owner_id": 6,
+          "estimated_hours": 5.0,
+          "tags": "reporting",
+          "details": "Use print-friendly view for table snapshot."
+        },
+        {
+          "id": 6,
+          "title": "Inspect microphone windshields",
+          "status": "Blocked",
+          "priority": 2,
+          "due_date": "2026-12-30",
+          "owner_id": 5,
+          "estimated_hours": 1.5,
+          "tags": "audio,gear",
+          "details": "Waiting on replacement foam covers."
+        },
+        {
+          "id": 7,
+          "title": "Backup database and attachments",
+          "status": "Open",
+          "priority": 1,
+          "due_date": "2026-12-22",
+          "owner_id": 2,
+          "estimated_hours": 1.0,
+          "tags": "backup,ops",
+          "details": "Copy both sample.sqlite and sample_attachments/ together."
+        },
+        {
+          "id": 8,
+          "title": "Tag coastal marsh photos",
+          "status": "In Progress",
+          "priority": 3,
+          "due_date": "2027-01-05",
+          "owner_id": 1,
+          "estimated_hours": 6.0,
+          "tags": "images,field",
+          "details": "Keep original filenames sanitized."
+        }
+      ]
+    },
+    {
+      "name": "v_contact_directory",
+      "kind": "view",
+      "without_rowid": false,
+      "has_rowid": false,
+      "pk_names": [],
+      "warning": "This object is a SQLite VIEW and is read-only.",
+      "sql": "CREATE VIEW v_contact_directory AS\n                SELECT\n                    c.id AS contact_id,\n                    c.full_name,\n                    c.email,\n                    c.role,\n                    o.name AS organization_name,\n                    o.sector\n                FROM contacts c\n                LEFT JOIN organizations o ON c.organization_id = o.id",
+      "columns": [
+        {
+          "cid": 0,
+          "name": "contact_id",
+          "declared_type": "INTEGER",
+          "affinity": "INTEGER",
+          "notnull": false,
+          "default_value": null,
+          "pk_position": 0,
+          "is_auto_pk": false
+        },
+        {
+          "cid": 1,
+          "name": "full_name",
+          "declared_type": "TEXT",
+          "affinity": "TEXT",
+          "notnull": false,
+          "default_value": null,
+          "pk_position": 0,
+          "is_auto_pk": false
+        },
+        {
+          "cid": 2,
+          "name": "email",
+          "declared_type": "TEXT",
+          "affinity": "TEXT",
+          "notnull": false,
+          "default_value": null,
+          "pk_position": 0,
+          "is_auto_pk": false
+        },
+        {
+          "cid": 3,
+          "name": "role",
+          "declared_type": "TEXT",
+          "affinity": "TEXT",
+          "notnull": false,
+          "default_value": null,
+          "pk_position": 0,
+          "is_auto_pk": false
+        },
+        {
+          "cid": 4,
+          "name": "organization_name",
+          "declared_type": "TEXT",
+          "affinity": "TEXT",
+          "notnull": false,
+          "default_value": null,
+          "pk_position": 0,
+          "is_auto_pk": false
+        },
+        {
+          "cid": 5,
+          "name": "sector",
+          "declared_type": "TEXT",
+          "affinity": "TEXT",
+          "notnull": false,
+          "default_value": null,
+          "pk_position": 0,
+          "is_auto_pk": false
+        }
+      ],
+      "foreign_keys": [],
+      "rows": [
+        {
+          "contact_id": 1,
+          "full_name": "Elena Ortiz",
+          "email": "elena@northwind.example",
+          "role": "Field Director",
+          "organization_name": "Northwind Field Lab",
+          "sector": "Environmental"
+        },
+        {
+          "contact_id": 2,
+          "full_name": "Marcus Chen",
+          "email": "marcus@northwind.example",
+          "role": "Data Archivist",
+          "organization_name": "Northwind Field Lab",
+          "sector": "Environmental"
+        },
+        {
+          "contact_id": 3,
+          "full_name": "Priya Nair",
+          "email": "priya@harbor-archive.example",
+          "role": "Curator",
+          "organization_name": "Harbor Archive Trust",
+          "sector": "Culture"
+        },
+        {
+          "contact_id": 4,
+          "full_name": "David Kowalski",
+          "email": "david@redwood-coop.example",
+          "role": "Operations Lead",
+          "organization_name": "Redwood Cooperative",
+          "sector": "Agriculture"
+        },
+        {
+          "contact_id": 5,
+          "full_name": "Sora Takahashi",
+          "email": "sora@civicsound.example",
+          "role": "Audio Engineer",
+          "organization_name": "Civic Sound Project",
+          "sector": "Media"
+        },
+        {
+          "contact_id": 6,
+          "full_name": "Hannah Brooks",
+          "email": "hannah@harbor-archive.example",
+          "role": "Researcher",
+          "organization_name": "Harbor Archive Trust",
+          "sector": "Culture"
+        }
+      ]
+    }
+  ],
+  "metadata_ddl": [
+    {
+      "role": "meta",
+      "table_name": "__app_meta",
+      "sql": "CREATE TABLE \"__app_meta\" (\n    key TEXT PRIMARY KEY,\n    value TEXT NOT NULL,\n    updated_at TEXT NOT NULL\n)"
+    },
+    {
+      "role": "views",
+      "table_name": "__app_views",
+      "sql": "CREATE TABLE \"__app_views\" (\n    id TEXT PRIMARY KEY,\n    name TEXT NOT NULL,\n    target_table TEXT NOT NULL,\n    config_version INTEGER NOT NULL DEFAULT 1,\n    config_json TEXT NOT NULL,\n    created_at TEXT NOT NULL,\n    updated_at TEXT NOT NULL\n)"
+    },
+    {
+      "role": "forms",
+      "table_name": "__app_forms",
+      "sql": "CREATE TABLE \"__app_forms\" (\n    id TEXT PRIMARY KEY,\n    name TEXT NOT NULL,\n    target_table TEXT NOT NULL,\n    config_version INTEGER NOT NULL DEFAULT 1,\n    config_json TEXT NOT NULL,\n    created_at TEXT NOT NULL,\n    updated_at TEXT NOT NULL\n)"
+    },
+    {
+      "role": "attachments",
+      "table_name": "__app_attachments",
+      "sql": "CREATE TABLE \"__app_attachments\" (\n    id TEXT PRIMARY KEY,\n    owner_table TEXT NOT NULL,\n    record_locator TEXT NOT NULL,\n    field_name TEXT NOT NULL,\n    original_filename TEXT NOT NULL,\n    stored_filename TEXT NOT NULL,\n    mime_type TEXT NOT NULL,\n    category TEXT NOT NULL,\n    size_bytes INTEGER NOT NULL,\n    sha256 TEXT NOT NULL,\n    created_at TEXT NOT NULL\n)"
+    }
+  ]
+}

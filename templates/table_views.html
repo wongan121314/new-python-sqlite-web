@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block title %}Views: {{ table.name }}{% endblock %}
+
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1 class="page-title mono">{{ table.name }}</h1>
+      <p class="page-subtitle">Saved view configurations (stored in app metadata without altering table schema).</p>
+    </div>
+    {% if meta_status.initialized and not read_only_mode %}
+      <a class="btn btn-primary" href="{{ url_for('fieldbase.view_editor', table_name=table.name) }}">+ New Saved View</a>
+    {% endif %}
+  </div>
+
+  <nav class="tabs" aria-label="Table sections">
+    <a class="tab" href="{{ url_for('fieldbase.table_data', table_name=table.name) }}">Data</a>
+    <a class="tab active" href="{{ url_for('fieldbase.table_views', table_name=table.name) }}">Views ({{ views|length }})</a>
+    <a class="tab" href="{{ url_for('fieldbase.table_forms', table_name=table.name) }}">Forms</a>
+    <a class="tab" href="{{ url_for('fieldbase.table_schema', table_name=table.name) }}">Schema</a>
+    <a class="tab" href="{{ url_for('fieldbase.table_io', table_name=table.name) }}">Import / Export</a>
+  </nav>
+
+  {% if not meta_status.initialized %}
+    <div class="banner banner-warn">
+      <strong>Saved views require opt-in metadata initialization.</strong>
+      <a href="{{ url_for('fieldbase.metadata_init') }}">Initialize App Metadata</a> to create, edit, duplicate, and save view configurations.
+      You can still switch between Table, List, Grid, and Grouped modes on the Data tab without initializing.
+    </div>
+  {% elif views %}
+    <div class="table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>View Name</th>
+            <th>Type</th>
+            <th>Visible Columns</th>
+            <th>Filters / Sorts</th>
+            <th>Updated</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for v in views %}
+            <tr>
+              <td>
+                <a style="font-weight:600;" href="{{ url_for('fieldbase.table_data', table_name=table.name, view_id=v.id) }}">{{ v.name }}</a>
+                {% if v.config_error %}
+                  <div class="field-error">{{ v.config_error }}</div>
+                {% endif %}
+              </td>
+              <td class="mono">{{ v.config.get('view_type', 'table') }}</td>
+              <td>{{ v.config.get('visible_columns', [])|length }}</td>
+              <td class="muted">{{ v.config.get('filters', [])|length }} filters · {{ v.config.get('sorts', [])|length }} sorts</td>
+              <td class="mono muted">{{ v.updated_at }}</td>
+              <td class="toolbar-group">
+                <a class="btn btn-sm" href="{{ url_for('fieldbase.table_data', table_name=table.name, view_id=v.id) }}">Open</a>
+                {% if not read_only_mode %}
+                  <a class="btn btn-sm" href="{{ url_for('fieldbase.view_editor', table_name=table.name, view_id=v.id) }}">Edit</a>
+                  <form class="inline-form" method="post" action="{{ url_for('fieldbase.view_duplicate', table_name=table.name, view_id=v.id) }}">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+                    <button type="submit" class="btn btn-sm">Duplicate</button>
+                  </form>
+                  <form class="inline-form" method="post" action="{{ url_for('fieldbase.view_rename', table_name=table.name, view_id=v.id) }}">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+                    <input type="text" name="new_name" value="{{ v.name }}" aria-label="Rename view" style="width:130px;padding:3px 6px;font-size:12px;" />
+                    <button type="submit" class="btn btn-sm">Rename</button>
+                  </form>
+                  <form class="inline-form" method="post" action="{{ url_for('fieldbase.view_delete', table_name=table.name, view_id=v.id) }}" data-confirm="Delete saved view '{{ v.name }}'? Your table data will not be affected.">
+                    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+                    <button type="submit" class="btn btn-sm btn-danger">Delete</button>
+                  </form>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <div class="empty-state">
+      <strong>No saved views yet for <span class="mono">{{ table.name }}</span>.</strong>
+      {% if not read_only_mode %}
+        <div style="margin-top:8px;"><a class="btn btn-primary" href="{{ url_for('fieldbase.view_editor', table_name=table.name) }}">Create First View</a></div>
+      {% endif %}
+    </div>
+  {% endif %}
+{% endblock %}

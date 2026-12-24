@@ -1,0 +1,257 @@
+{% extends "base.html" %}
+{% block title %}{{ "Edit Record" if mode == 'edit' else "New Record" }}: {{ table.name }}{% endblock %}
+
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">{{ "Edit Record" if mode == 'edit' else "Create Record" }}</h1>
+      <p class="page-subtitle">
+        Table: <span class="mono">{{ table.name }}</span>
+        {% if active_form %} · Form: <strong>{{ active_form.name }}</strong>{% endif %}
+      </p>
+    </div>
+    <div class="toolbar-group">
+      {% if forms %}
+        <form method="get" class="inline-form">
+          {% if locator %}<input type="hidden" name="pk" value="{{ locator }}" />{% endif %}
+          <select name="form_id" aria-label="Switch form layout" onchange="this.form.submit()">
+            <option value="">Default schema form</option>
+            {% for f in forms %}
+              <option value="{{ f.id }}" {% if active_form and active_form.id == f.id %}selected{% endif %}>Form: {{ f.name }}</option>
+            {% endfor %}
+          </select>
+        </form>
+      {% endif %}
+      <a class="btn" href="{{ url_for('fieldbase.record_detail', table_name=table.name, pk=locator) if mode == 'edit' and locator else url_for('fieldbase.table_data', table_name=table.name) }}">Cancel</a>
+    </div>
+  </div>
+
+  {% if table.row_edit_warning %}
+    <div class="banner banner-warn">{{ table.row_edit_warning }}</div>
+  {% endif %}
+
+  {% if field_errors %}
+    <div class="banner banner-error" role="alert">
+      <strong>Please correct the highlighted fields below.</strong> Your changes have not been saved.
+    </div>
+  {% endif %}
+
+  <form method="post">
+    <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+    {% if active_form %}<input type="hidden" name="form_id" value="{{ active_form.id }}" />{% endif %}
+    {% if locator %}<input type="hidden" name="pk" value="{{ locator }}" />{% endif %}
+
+    {% for sec in sections %}
+      <div class="card">
+        <h2 class="card-title">{{ sec.name }}</h2>
+        <div class="form-grid">
+          {% for f in sec.fields %}
+            {% set col = f.column_info %}
+            {% set cname = col.name %}
+            {% set val = record.get(cname) %}
+            {% set err = field_errors.get(cname) %}
+            {% set is_ro = f.readonly or not col.is_writable or f.editor in ('readonly', 'blob', 'formula') %}
+            <div class="field-block">
+              <label class="field-label" for="field_{{ loop.index }}_{{ cname|replace(' ', '_') }}">
+                {{ f.label }}
+                {% if f.required %}<span class="status-text status-err">*</span>{% endif %}
+                <span class="type-label">{{ col.display_type }}</span>
+              </label>
+
+              {% if not is_ro %}
+                <input type="hidden" name="present_field" value="{{ cname }}" />
+              {% endif %}
+
+              {% if f.editor == 'blob' %}
+                {% if val is not none and mode == 'edit' and locator %}
+                  <a class="btn btn-sm" href="{{ url_for('fieldbase.record_blob_download', table_name=table.name, pk=locator, col=cname) }}">
+                    Download BLOB ({{ val|length }} bytes)
+                  </a>
+                {% else %}
+                  <span class="muted mono">[Binary BLOB — preserved unchanged]</span>
+                {% endif %}
+
+              {% elif is_ro %}
+                <input type="text" readonly value="{{ val|cell_preview(200) if val is not none else '' }}" placeholder="{{ 'NULL' if val is none else '' }}" style="background:var(--surface-alt);" />
+
+              {% elif f.editor == 'textarea' %}
+                <textarea id="field_{{ loop.index }}_{{ cname|replace(' ', '_') }}" name="{{ cname }}">{{ val if val is not none else '' }}</textarea>
+
+              {% elif f.editor == 'checkbox' %}
+                {% set tval = f.options.get('true_value', 1) if f.options else 1 %}
+                {% set fval = f.options.get('false_value', 0) if f.options else 0 %}
+                {% set allow_null = f.options.get('allow_null', False) if f.options else False %}
+                <select id="field_{{ loop.index }}_{{ cname|replace(' ', '_') }}" name="{{ cname }}">
+                  {% if allow_null %}<option value="" {% if val is none %}selected{% endif %}>Unknown (NULL)</option>{% endif %}
+                  <option value="{{ fval }}" {% if val|string == fval|string or (val is none and not allow_null) %}selected{% endif %}>False / No ({{ fval }})</option>
+                  <option value="{{ tval }}" {% if val|string == tval|string %}selected{% endif %}>True / Yes ({{ tval }})</option>
+                </select>
+
+              {% elif f.editor == 'select' %}
+                {% set choices = f.options.get('choices', []) if f.options else [] %}
+                {% if f.options and f.options.get('display_mode') == 'radio' and choices %}
+                  <div role="radiogroup" aria-label="{{ f.label }}" style="display:flex;flex-wrap:wrap;gap:8px;">
+                    {% if not f.required %}
+                      <label style="display:inline-flex;align-items:center;gap:4px;font-size:12.5px;padding:4px 8px;border:1px solid var(--border);border-radius:4px;background:#fff;cursor:pointer;">
+                        <input type="radio" name="{{ cname }}" value="" {% if val is none or val == '' %}checked{% endif %} />
+                        <span class="muted">None</span>
+                      </label>
+                    {% endif %}
+                    {% for ch in choices %}
+                      <label style="display:inline-flex;align-items:center;gap:4px;font-size:12.5px;padding:4px 8px;border:1px solid var(--border);border-radius:4px;background:#fff;cursor:pointer;">
+                        <input type="radio" name="{{ cname }}" value="{{ ch }}" {% if val is not none and val|string == ch|string %}checked{% endif %} />
+                        <span>{{ ch }}</span>
+                      </label>
+                    {% endfor %}
+                  </div>
+                {% else %}
+                  <select id="field_{{ loop.index }}_{{ cname|replace(' ', '_') }}" name="{{ cname }}">
+                    <option value="">— Select —</option>
+                    {% for ch in choices %}
+                      <option value="{{ ch }}" {% if val is not none and val|string == ch|string %}selected{% endif %}>{{ ch }}</option>
+                    {% endfor %}
+                  </select>
+                {% endif %}
+
+              {% elif f.editor == 'foreign_key' %}
+                {% set sel_id = "fk_sel_" ~ loop.index ~ "_" ~ cname|replace(' ', '_') %}
+                <input type="text" placeholder="Filter options..." data-fk-search="1"
+                       data-fk-endpoint="{{ url_for('fieldbase.api_fk_options', table_name=table.name) }}"
+                       data-fk-column="{{ cname }}" data-fk-select="{{ sel_id }}"
+                       style="margin-bottom:4px;font-size:12px;" aria-label="Search {{ f.label }} options" />
+                <select id="{{ sel_id }}" name="{{ cname }}">
+                  <option value="">— Select referenced record —</option>
+                  {% for opt in fk_options.get(cname, []) %}
+                    <option value="{{ opt.value }}" {% if val is not none and val|string == opt.value|string %}selected{% endif %}>{{ opt.label }}</option>
+                  {% endfor %}
+                </select>
+
+              {% elif f.editor == 'integer' %}
+                <input id="field_{{ loop.index }}_{{ cname|replace(' ', '_') }}" type="number" step="1" name="{{ cname }}" value="{{ val if val is not none else '' }}" />
+
+              {% elif f.editor == 'real' %}
+                <input id="field_{{ loop.index }}_{{ cname|replace(' ', '_') }}" type="number" step="any" name="{{ cname }}" value="{{ val if val is not none else '' }}" />
+
+              {% elif f.editor == 'range' %}
+                {% set rmin = f.options.get('min', 0) if f.options else 0 %}
+                {% set rmax = f.options.get('max', 100) if f.options else 100 %}
+                {% set rstep = f.options.get('step', 1) if f.options else 1 %}
+                {% set runit = f.options.get('unit', '') if f.options else '' %}
+                {% set rshow = f.options.get('show_value', True) if f.options else True %}
+                {% set rinput = f.options.get('show_number_input', True) if f.options else True %}
+                {% set rval = val if val is not none and val != '' else (f.options.get('default_value', rmin) if f.options else rmin) %}
+                {% set rid = "field_" ~ loop.index ~ "_" ~ cname|replace(' ', '_') %}
+                <div class="range-widget" data-range-unit="{{ runit }}" style="display:flex;align-items:center;gap:10px;">
+                  <span class="mono muted" style="font-size:11px;min-width:24px;">{{ rmin }}</span>
+                  <input id="{{ rid }}" type="range" min="{{ rmin }}" max="{{ rmax }}" step="{{ rstep }}" name="{{ cname }}" value="{{ rval }}" data-range-slider="1" style="flex:1;" />
+                  <span class="mono muted" style="font-size:11px;min-width:24px;text-align:right;">{{ rmax }}</span>
+                  {% if rshow %}
+                    <output for="{{ rid }}" data-range-output="1" class="mono" style="min-width:48px;text-align:center;font-size:12px;font-weight:600;padding:2px 6px;border:1px solid var(--border);border-radius:4px;background:#f4f2ec;">{{ rval }}{{ runit }}</output>
+                  {% endif %}
+                  {% if rinput %}
+                    <input type="number" min="{{ rmin }}" max="{{ rmax }}" step="{{ rstep }}" value="{{ rval }}" data-range-number="1" aria-label="{{ f.label }} exact value" style="width:76px;font-size:12px;" />
+                  {% endif %}
+                </div>
+                <span class="field-help">Min {{ rmin }} · Max {{ rmax }} · Step/stage {{ rstep }}{% if runit %} · Unit: {{ runit }}{% endif %}.</span>
+
+              {% elif f.editor == 'rating' %}
+                {% set rtmin = f.options.get('min', 1) if f.options else 1 %}
+                {% set rtmax = f.options.get('max', 5) if f.options else 5 %}
+                <input id="field_{{ loop.index }}_{{ cname|replace(' ', '_') }}" type="number" min="{{ rtmin }}" max="{{ rtmax }}" step="{{ 0.5 if f.options and f.options.get('allow_half') else 1 }}" name="{{ cname }}" value="{{ val if val is not none else '' }}" />
+                <span class="field-help">Rating scale: {{ rtmin }}–{{ rtmax }}.</span>
+
+              {% elif f.editor == 'duration' %}
+                <input id="field_{{ loop.index }}_{{ cname|replace(' ', '_') }}" type="text" name="{{ cname }}" value="{{ val if val is not none else '' }}" placeholder="HH:MM:SS or seconds" />
+                <span class="field-help">Stored as integer seconds (e.g., 01:30:00 saves 5400).</span>
+
+              {% elif f.editor == 'multiselect' %}
+                {% set mchoices = f.options.get('choices', []) if f.options else [] %}
+                {% set mid = "field_" ~ loop.index ~ "_" ~ cname|replace(' ', '_') %}
+                {% if mchoices %}
+                  <div class="multiselect-widget" data-multiselect-widget="1" data-initial-value="{{ val if val is not none else '' }}">
+                    <input id="{{ mid }}" type="hidden" name="{{ cname }}" value="{{ val if val is not none else '[]' }}" data-multiselect-hidden="1" />
+                    <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                      {% for ch in mchoices %}
+                        <label style="display:inline-flex;align-items:center;gap:5px;font-size:12.5px;padding:4px 8px;border:1px solid var(--border);border-radius:4px;background:#fff;cursor:pointer;">
+                          <input type="checkbox" name="{{ cname }}__choice" value="{{ ch }}" data-multiselect-cb="1" />
+                          <span>{{ ch }}</span>
+                        </label>
+                      {% endfor %}
+                    </div>
+                  </div>
+                  <span class="field-help">Select one or more options. Stored as a JSON array in TEXT.</span>
+                {% else %}
+                  <input id="{{ mid }}" type="text" name="{{ cname }}" value="{{ val if val is not none else '' }}" placeholder='["tag1", "tag2"] or comma-separated' />
+                  <span class="field-help">No preset choices configured yet (set them in Schema or Forms). Stored as a JSON array in TEXT.</span>
+                {% endif %}
+
+              {% elif f.editor in ('address', 'json', 'contact', 'location') %}
+                <textarea id="field_{{ loop.index }}_{{ cname|replace(' ', '_') }}" name="{{ cname }}" rows="3" placeholder="{% if f.editor == 'location' %}{&quot;latitude&quot;: 0, &quot;longitude&quot;: 0}{% elif f.editor == 'contact' %}{&quot;name&quot;: &quot;&quot;, &quot;email&quot;: &quot;&quot;, &quot;phone&quot;: &quot;&quot;}{% elif f.editor == 'json' %}{&quot;key&quot;: &quot;value&quot;}{% else %}Street, City, Postal code, Country{% endif %}">{{ val if val is not none else '' }}</textarea>
+
+              {% elif f.editor == 'date' %}
+                <input id="field_{{ loop.index }}_{{ cname|replace(' ', '_') }}" type="date" name="{{ cname }}" value="{{ val if val is not none else '' }}" />
+
+              {% elif f.editor == 'time' %}
+                <input id="field_{{ loop.index }}_{{ cname|replace(' ', '_') }}" type="time" step="1" name="{{ cname }}" value="{{ val if val is not none else '' }}" />
+
+              {% elif f.editor == 'datetime' %}
+                <input id="field_{{ loop.index }}_{{ cname|replace(' ', '_') }}" type="datetime-local" name="{{ cname }}" value="{{ val if val is not none else '' }}" />
+                {% if f.options and f.options.get('timezone_mode') == 'utc' %}<span class="field-help">Interpret as UTC ISO 8601.</span>{% endif %}
+
+              {% elif f.editor == 'month' %}
+                <input id="field_{{ loop.index }}_{{ cname|replace(' ', '_') }}" type="month" name="{{ cname }}" value="{{ val if val is not none else '' }}" />
+
+              {% elif f.editor == 'week' %}
+                <input id="field_{{ loop.index }}_{{ cname|replace(' ', '_') }}" type="week" name="{{ cname }}" value="{{ val if val is not none else '' }}" />
+
+              {% elif f.editor == 'color' %}
+                <input id="field_{{ loop.index }}_{{ cname|replace(' ', '_') }}" type="text" name="{{ cname }}" value="{{ val if val is not none else '' }}" placeholder="#2c4c86" />
+
+              {% elif f.editor == 'email' %}
+                <input id="field_{{ loop.index }}_{{ cname|replace(' ', '_') }}" type="email" name="{{ cname }}" value="{{ val if val is not none else '' }}" placeholder="name@example.com" />
+
+              {% elif f.editor == 'url' %}
+                <input id="field_{{ loop.index }}_{{ cname|replace(' ', '_') }}" type="url" name="{{ cname }}" value="{{ val if val is not none else '' }}" placeholder="https://example.com" />
+
+              {% elif f.editor == 'tel' %}
+                <input id="field_{{ loop.index }}_{{ cname|replace(' ', '_') }}" type="tel" name="{{ cname }}" value="{{ val if val is not none else '' }}" placeholder="+1 555 0100" />
+
+              {% elif f.editor in ('file', 'camera', 'audio', 'video', 'signature') %}
+                <input id="field_{{ loop.index }}_{{ cname|replace(' ', '_') }}" type="text" name="{{ cname }}" value="{{ val if val is not none else '' }}" placeholder="Filename or reference" />
+                <input type="file"
+                       accept="{{ f.accept_attr or ('image/*' if f.editor in ('camera', 'signature') else ('audio/*' if f.editor == 'audio' else ('video/*' if f.editor == 'video' else '*/*'))) }}"
+                       {% if f.editor == 'camera' %}capture="environment"{% elif f.editor == 'audio' %}capture="user"{% elif f.editor == 'video' %}capture="environment"{% endif %}
+                       {% if f.options and f.options.get('multiple') %}multiple{% endif %}
+                       data-media-ref-target="field_{{ loop.index }}_{{ cname|replace(' ', '_') }}"
+                       aria-label="Capture or select {{ f.label }}" />
+                <span class="field-help">
+                  Accept: <span class="mono">{{ f.accept_attr or '*/*' }}</span>{% if f.options and f.options.get('max_file_size_mb') %} · Max {{ f.options.get('max_file_size_mb') }} MB{% endif %}.
+                  Select or capture via your browser; for managed binary storage, upload in the Attachments panel after saving.
+                </span>
+
+              {% else %}
+                <input id="field_{{ loop.index }}_{{ cname|replace(' ', '_') }}" type="text" name="{{ cname }}" value="{{ val if val is not none else '' }}" />
+              {% endif %}
+
+              {% if not is_ro and not col.notnull and not f.required %}
+                <label class="field-help" style="display:flex;align-items:center;gap:5px;cursor:pointer;">
+                  <input type="checkbox" name="null_field" value="{{ cname }}" {% if mode == 'edit' and record_types.get(cname) == 'NULL' %}checked{% endif %} />
+                  Store as SQLite NULL
+                </label>
+              {% endif %}
+
+              {% if f.help_text %}<span class="field-help">{{ f.help_text }}</span>{% endif %}
+              {% for w in f.warnings %}<span class="field-warning">{{ w }}</span>{% endfor %}
+              {% if err %}<span class="field-error" role="alert">{{ err }}</span>{% endif %}
+            </div>
+          {% endfor %}
+        </div>
+      </div>
+    {% endfor %}
+
+    <div class="toolbar-group">
+      <button type="submit" class="btn btn-primary">{{ "Save Changes" if mode == 'edit' else "Create Record" }}</button>
+      <a class="btn" href="{{ url_for('fieldbase.record_detail', table_name=table.name, pk=locator) if mode == 'edit' and locator else url_for('fieldbase.table_data', table_name=table.name) }}">Cancel</a>
+    </div>
+  </form>
+{% endblock %}

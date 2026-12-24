@@ -1,0 +1,127 @@
+{% extends "base.html" %}
+{% block title %}Relationships — {{ table.name }}{% endblock %}
+
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">Relationships: <span class="mono">{{ table.name }}</span></h1>
+      <p class="page-subtitle">Manage SQLite FOREIGN KEY constraints (1:N) and many-to-many junction tables (N:M)</p>
+    </div>
+    <a class="btn" href="{{ url_for('fieldbase.table_schema', table_name=table.name) }}">Back to Schema</a>
+  </div>
+
+  {% if fk_violations %}
+    <div class="banner banner-error">
+      <strong>Foreign-key integrity issue detected:</strong> {{ fk_violations|length }} row(s) reference missing parent records.
+    </div>
+  {% endif %}
+
+  <div class="card">
+    <h2 class="card-title">Existing Foreign Keys</h2>
+    {% if table.foreign_keys %}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr><th>Column</th><th>References</th><th>ON DELETE</th><th>ON UPDATE</th></tr>
+          </thead>
+          <tbody>
+            {% for fk in table.foreign_keys %}
+              <tr>
+                <td class="mono">{{ fk.from_column }}</td>
+                <td class="mono">{{ fk.target_table }}.{{ fk.to_column }}</td>
+                <td class="mono">{{ fk.on_delete or "NO ACTION" }}</td>
+                <td class="mono">{{ fk.on_update or "NO ACTION" }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="muted" style="margin:0;">No foreign keys on this table yet.</p>
+    {% endif %}
+  </div>
+
+  {% if not read_only_mode %}
+    <div class="split-2">
+      <div class="card">
+        <h2 class="card-title">Add Relationship Field (Many-to-One / 1:N)</h2>
+        <form method="post" action="{{ url_for('fieldbase.table_relationships', table_name=table.name) }}">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+          <input type="hidden" name="rel_kind" value="one_to_many" />
+          <div class="field-block">
+            <label class="field-label">New Foreign Key Column Name</label>
+            <input type="text" name="column_name" placeholder="e.g. customer_id" required />
+          </div>
+          <div class="field-block">
+            <label class="field-label">Target Table</label>
+            <select name="target_table" required>
+              {% for t in schema.tables %}
+                <option value="{{ t.name }}">{{ t.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="field-block">
+            <label class="field-label">Target Column (must be PK or UNIQUE)</label>
+            <input type="text" name="target_column" value="id" required />
+          </div>
+          <div class="field-block">
+            <label class="field-label">On Delete Action</label>
+            <select name="on_delete">
+              {% for opt in on_delete_options %}
+                <option value="{{ opt }}">{{ opt }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <label style="display:flex;align-items:center;gap:6px;margin-bottom:12px;font-size:13px;">
+            <input type="checkbox" name="required" value="1" />
+            Required (NOT NULL)
+          </label>
+          <button type="submit" class="btn btn-primary btn-sm">Add Relationship Column</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title">Create Many-to-Many Junction Table (N:M)</h2>
+        <form method="post" action="{{ url_for('fieldbase.table_relationships', table_name=table.name) }}">
+          <input type="hidden" name="_csrf_token" value="{{ csrf_token() }}" />
+          <input type="hidden" name="rel_kind" value="many_to_many" />
+          <div class="field-block">
+            <label class="field-label">This Table Key Column ({{ table.name }})</label>
+            <select name="col_a" required>
+              {% for c in table.columns %}
+                <option value="{{ c.name }}" {% if c.is_pk %}selected{% endif %}>{{ c.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="field-block">
+            <label class="field-label">Link To Table</label>
+            <select name="table_b" required>
+              {% for t in schema.tables %}
+                <option value="{{ t.name }}">{{ t.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="field-block">
+            <label class="field-label">Other Table Key Column</label>
+            <input type="text" name="col_b" value="id" required />
+          </div>
+          <div class="field-block">
+            <label class="field-label">Junction Table Name (optional)</label>
+            <input type="text" name="junction_name" placeholder="Auto-generated if blank" />
+          </div>
+          <div class="toolbar-group" style="margin-bottom:12px;">
+            <select name="on_delete_a">
+              <option value="CASCADE">On delete left: CASCADE</option>
+              <option value="RESTRICT">On delete left: RESTRICT</option>
+            </select>
+            <select name="on_delete_b">
+              <option value="CASCADE">On delete right: CASCADE</option>
+              <option value="RESTRICT">On delete right: RESTRICT</option>
+            </select>
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm">Create Junction Table</button>
+        </form>
+      </div>
+    </div>
+  {% endif %}
+{% endblock %}
