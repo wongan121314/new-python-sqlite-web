@@ -30,6 +30,12 @@ import { LibraryIcon } from './LibraryIcon';
 import { EventsTriggersPanel } from './EventsTriggersPanel';
 import { PWAInstallButton } from './PWAControls';
 import { TriggerLogEntry, TriggerRule } from '../utils/triggerEngine';
+import {
+  LibraryTableMap,
+  SafeSqlResult,
+  formatDbSize,
+  quoteIdent,
+} from '../utils/sqliteStore';
 
 export interface WorkspaceBackup {
   id: string;
@@ -71,6 +77,11 @@ interface WorkspaceSettingsProps {
   onDeleteTrigger: (ruleId: string) => void;
   onClearTriggerLogs: () => void;
   onOpenGoogleDrive?: () => void;
+  sqliteTables: LibraryTableMap[];
+  sqliteSizeBytes: number;
+  onRunSql: (sql: string) => SafeSqlResult;
+  onExportSqlite: () => void;
+  onImportSqlite: (file: File) => Promise<{ ok: boolean; message: string }>;
 }
 
 type SettingsTab = 'libraries' | 'triggers' | 'backup' | 'transfer' | 'sql' | 'appearance';
@@ -192,6 +203,11 @@ export function WorkspaceSettings({
   onDeleteTrigger,
   onClearTriggerLogs,
   onOpenGoogleDrive,
+  sqliteTables,
+  sqliteSizeBytes,
+  onRunSql,
+  onExportSqlite,
+  onImportSqlite,
 }: WorkspaceSettingsProps) {
   const [tab, setTab] = useState<SettingsTab>('libraries');
   const [confirmDeleteLibId, setConfirmDeleteLibId] = useState<string | null>(null);
@@ -208,7 +224,9 @@ export function WorkspaceSettings({
   const [importFormat, setImportFormat] = useState<'csv' | 'json'>('csv');
 
   // SQL Console state
-  const [sqlText, setSqlText] = useState('SELECT * FROM tasks LIMIT 10;');
+  const defaultTableName = sqliteTables[0]?.tableName || 'sqlite_master';
+  const [sqlText, setSqlText] = useState(`SELECT * FROM ${quoteIdent(defaultTableName)} LIMIT 20;`);
+  const [importingSqlite, setImportingSqlite] = useState(false);
   const [sqlResult, setSqlResult] = useState<{
     columns: string[];
     rows: Array<Record<string, string>>;
@@ -221,62 +239,34 @@ export function WorkspaceSettings({
   const userLibs = useMemo(() => libraries.filter((l) => !l.isStarter), [libraries]);
   const starterLibs = useMemo(() => libraries.filter((l) => l.isStarter), [libraries]);
 
-  const handleRunSql = () => {
-    const q = sqlText.trim();
-    if (!q) {
-      setSqlResult({ columns: [], rows: [], error: 'Enter a SQL query first.' });
+  const handleRunSql = (overrideSql?: string) => {
+    const query = (overrideSql ?? sqlText).trim();
+    if (overrideSql !== undefined) setSqlText(overrideSql);
+    const res = onRunSql(query);
+    if (res.error) {
+      setSqlResult({ columns: [], rows: [], error: res.error });
       return;
     }
-    const upper = q.toUpperCase();
-    if (/^(DROP|ALTER|ATTACH|DETACH|PRAGMA\s+WRITABLE)/.test(upper)) {
-      setSqlResult({
-        columns: [],
-        rows: [],
-        error: 'Blocked for safety in browser preview. Export the SQL dump to run structural DDL against SQLite.',
-      });
-      return;
-    }
-    const match = q.match(/FROM\s+["'`]?([a-zA-Z0-9_\s-]+?)["'`]?(?:\s+LIMIT\s+(\d+)|\s*;|\s*$)/i);
-    if (!match) {
-      setSqlResult({
-        columns: [],
-        rows: [],
-        error: 'Only simple SELECT * FROM <library_name> [LIMIT n] queries are supported in the browser preview.',
-      });
-      return;
-    }
-    const targetName = match[1].trim().toLowerCase().replace(/_/g, ' ');
-    const limit = match[2] ? Math.min(200, parseInt(match[2], 10)) : 50;
-    const lib = libraries.find(
-      (l) =>
-        l.name.toLowerCase() === targetName ||
-        l.name.toLowerCase().replace(/[^a-z0-9]+/g, ' ') === targetName ||
-        l.id.toLowerCase() === targetName
-    );
-    if (!lib) {
-      setSqlResult({
-        columns: [],
-        rows: [],
-        error: `Library "${match[1].trim()}" not found. Available: ${libraries.map((l) => l.name).join(', ')}`,
-      });
-      return;
-    }
-    const libRows = (records[lib.id] || []).slice(0, limit);
-    const cols = ['__id', ...lib.fields.map((f) => f.key)];
-    const mapped = libRows.map((r) => {
-      const obj: Record<string, string> = {};
-      cols.forEach((c) => {
-        const v = r[c];
-        obj[c] = v === null || v === undefined ? '' : typeof v === 'object' ? '[media]' : String(v);
-      });
-      return obj;
-    });
+    const suffix = res.truncated ? ' (capped at 250 rows)' : '';
     setSqlResult({
-      columns: cols,
-      rows: mapped,
-      message: `Returned ${mapped.length} rows from ${lib.name}.`,
+      columns: res.columns,
+      rows: res.rows,
+      message: `${res.rowCount} row${res.rowCount === 1 ? '' : 's'} returned in ${res.durationMs} ms${suffix}.`,
     });
-    onLogActivity('sql', `SELECT from ${lib.name} (${mapped.length} rows)`);
+    onLogActivity('sql', `SQLite query returned ${res.rowCount} rows (${res.durationMs} ms)`);
+  };
+
+  const handleSqliteFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setImportingSqlite(true);
+    try {
+      const res = await onImportSqlite(file);
+      setNotice(res.message);
+    } finally {
+      setImportingSqlite(false);
+    }
   };
 
   const handleImportPreviewApply = () => {
@@ -505,6 +495,42 @@ export function WorkspaceSettings({
         {/* BACKUP TAB */}
         {tab === 'backup' && (
           <div className="space-y-5">
+            <div className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-default)] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-0.5 min-w-0">
+                <h3 className="text-[14.5px] font-semibold text-[var(--text-primary)] flex items-center gap-2">
+                  <Database className="w-4 h-4 text-[var(--accent)] shrink-0" />
+                  Internal SQLite database
+                </h3>
+                <p className="text-[12.5px] text-[var(--text-muted)]">
+                  Saved automatically inside your browser via WebAssembly SQLite &amp; IndexedDB ({formatDbSize(sqliteSizeBytes)} · {sqliteTables.length} library table{sqliteTables.length === 1 ? '' : 's'}).
+                </p>
+              </div>
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
+                <label className="h-9 px-4 rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] hover:bg-[var(--bg-hover)] text-[var(--text-primary)] text-[13px] font-medium inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer">
+                  <Upload className="w-3.5 h-3.5 text-[var(--accent)]" />
+                  {importingSqlite ? 'Importing...' : 'Import .sqlite'}
+                  <input
+                    type="file"
+                    accept=".sqlite,.sqlite3,.db"
+                    onChange={handleSqliteFileChange}
+                    disabled={importingSqlite}
+                    className="sr-only"
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onExportSqlite();
+                    setNotice('Exported internal SQLite database (fieldbase.sqlite).');
+                  }}
+                  className="h-9 px-4 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Export .sqlite
+                </button>
+              </div>
+            </div>
+
             <div className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-default)] p-5 flex flex-wrap items-end gap-3">
               <div className="flex-1 min-w-[220px]">
                 <label className="block text-[12px] font-medium text-[var(--text-secondary)] mb-1">
@@ -761,30 +787,53 @@ export function WorkspaceSettings({
         {tab === 'sql' && (
           <div className="space-y-5">
             <div className="rounded-2xl bg-[var(--bg-surface)] border border-[var(--border-default)] p-5 space-y-3">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-[14.5px] font-semibold text-[var(--text-primary)]">
-                  Read-only SQL preview
+                  SQLite Query Console
                 </h3>
                 <span className="text-[11.5px] font-mono text-[var(--text-muted)]">
-                  SELECT * FROM &lt;library&gt; LIMIT 20
+                  Live in-browser SQLite · SELECT / WITH / PRAGMA
                 </span>
               </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {sqliteTables.map((t) => (
+                  <button
+                    key={t.libraryId}
+                    type="button"
+                    onClick={() => handleRunSql(`SELECT * FROM ${quoteIdent(t.tableName)} LIMIT 25;`)}
+                    className="h-7 px-2.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] hover:bg-[var(--bg-hover)] text-[12px] font-mono text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                    title={`Query ${t.libraryName}`}
+                  >
+                    {t.tableName} ({t.rowCount})
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => handleRunSql(`SELECT name, type FROM sqlite_master WHERE type = 'table' ORDER BY name;`)}
+                  className="h-7 px-2.5 rounded-lg border border-[var(--border-default)] bg-[var(--bg-subtle)] hover:bg-[var(--bg-hover)] text-[12px] font-mono text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  sqlite_master
+                </button>
+              </div>
+
               <textarea
                 rows={4}
                 value={sqlText}
                 onChange={(e) => setSqlText(e.target.value)}
+                placeholder='SELECT * FROM "tasks" LIMIT 20;'
                 className="w-full p-3 rounded-lg border border-[var(--border-default)] bg-[var(--bg-canvas)] font-mono text-[13px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
               />
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={handleRunSql}
-                  className="h-9 px-4 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-[13px] font-semibold"
+                  onClick={() => handleRunSql()}
+                  className="h-9 px-4 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-[13px] font-semibold cursor-pointer"
                 >
                   Run Query
                 </button>
                 <span className="text-[12px] text-[var(--text-muted)]">
-                  Destructive statements are blocked here.
+                  Supports real SQLite JOIN, WHERE, GROUP BY, and aggregates. Destructive DDL is blocked.
                 </span>
               </div>
 

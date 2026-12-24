@@ -107,7 +107,7 @@ export function LibrariesHome({
             <span className="mx-2" aria-hidden="true">·</span>
             <span className="font-mono tabular-nums">{totalRecords}</span> records
             <span className="mx-2" aria-hidden="true">·</span>
-            Stored locally in your browser
+            Stored in internal SQLite
           </p>
         </div>
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full sm:w-auto">

@@ -3,11 +3,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import type { Database } from 'sql.js';
 import {
   BarChart3,
   Calendar as CalendarIcon,
   Columns3,
+  Database as DatabaseIcon,
   LayoutGrid,
   Menu,
   Plus,
@@ -53,34 +55,28 @@ import {
   executeTriggersForEvent,
 } from './utils/triggerEngine';
 
-const STORAGE_KEYS = {
-  libraries: 'fb_v2_libraries',
-  records: 'fb_v2_records',
-  charts: 'fb_v2_charts',
-  backups: 'fb_v2_backups',
-  activity: 'fb_v2_activity',
-  triggers: 'fb_v2_triggers',
-  triggerLogs: 'fb_v2_trigger_logs',
-  theme: 'fb_v2_theme',
+import {
+  LibraryTableMap,
+  SafeSqlResult,
+  WorkspaceSnapshot,
+  exportSqliteBytes,
+  importSqliteDatabaseBytes,
+  openOrCreateSqliteWorkspace,
+  runSafeSqlQuery,
+  saveSqliteBytesToIdb,
+  writeWorkspaceToDatabase,
+} from './utils/sqliteStore';
+
+const DEFAULT_SNAPSHOT: WorkspaceSnapshot = {
+  libraries: INITIAL_LIBRARIES,
+  recordsByLibrary: INITIAL_RECORDS,
+  savedCharts: [],
+  backups: [],
+  activity: [],
+  triggers: STARTER_TRIGGERS,
+  triggerLogs: [],
+  darkMode: false,
 };
-
-function loadJson<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return fallback;
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
-}
-
-function saveJson<T>(key: string, value: T): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // ignore storage quota errors
-  }
-}
 
 const VIEW_TABS: Array<{ id: ViewMode; label: string; icon: React.ReactNode }> = [
   { id: 'table', label: 'Table', icon: <Table2 className="w-3.5 h-3.5" /> },
@@ -91,33 +87,24 @@ const VIEW_TABS: Array<{ id: ViewMode; label: string; icon: React.ReactNode }> =
 ];
 
 export default function App() {
-  const [libraries, setLibraries] = useState<LibraryDef[]>(() =>
-    loadJson<LibraryDef[]>(STORAGE_KEYS.libraries, INITIAL_LIBRARIES)
-  );
-  const [recordsByLibrary, setRecordsByLibrary] = useState<Record<string, RecordRow[]>>(() =>
-    loadJson<Record<string, RecordRow[]>>(STORAGE_KEYS.records, INITIAL_RECORDS)
-  );
-  const [savedCharts, setSavedCharts] = useState<SavedChartDef[]>(() =>
-    loadJson<SavedChartDef[]>(STORAGE_KEYS.charts, [])
-  );
-  const [backups, setBackups] = useState<WorkspaceBackup[]>(() =>
-    loadJson<WorkspaceBackup[]>(STORAGE_KEYS.backups, [])
-  );
-  const [activity, setActivity] = useState<ActivityEntry[]>(() =>
-    loadJson<ActivityEntry[]>(STORAGE_KEYS.activity, [])
-  );
-  const [triggers, setTriggers] = useState<TriggerRule[]>(() =>
-    loadJson<TriggerRule[]>(STORAGE_KEYS.triggers, STARTER_TRIGGERS)
-  );
-  const [triggerLogs, setTriggerLogs] = useState<TriggerLogEntry[]>(() =>
-    loadJson<TriggerLogEntry[]>(STORAGE_KEYS.triggerLogs, [])
-  );
+  const dbRef = useRef<Database | null>(null);
+  const saveTimerRef = useRef<number | null>(null);
+  const skipNextPersistRef = useRef(true);
+
+  const [dbReady, setDbReady] = useState(false);
+  const [dbError, setDbError] = useState<string | null>(null);
+  const [sqliteTables, setSqliteTables] = useState<LibraryTableMap[]>([]);
+  const [sqliteSizeBytes, setSqliteSizeBytes] = useState(0);
+
+  const [libraries, setLibraries] = useState<LibraryDef[]>(INITIAL_LIBRARIES);
+  const [recordsByLibrary, setRecordsByLibrary] = useState<Record<string, RecordRow[]>>(INITIAL_RECORDS);
+  const [savedCharts, setSavedCharts] = useState<SavedChartDef[]>([]);
+  const [backups, setBackups] = useState<WorkspaceBackup[]>([]);
+  const [activity, setActivity] = useState<ActivityEntry[]>([]);
+  const [triggers, setTriggers] = useState<TriggerRule[]>(STARTER_TRIGGERS);
+  const [triggerLogs, setTriggerLogs] = useState<TriggerLogEntry[]>([]);
   const [toast, setToast] = useState<{ id: string; text: string; tone: 'info' | 'error' } | null>(null);
-  const [darkMode, setDarkMode] = useState<boolean>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.theme);
-    if (saved) return saved === 'dark';
-    return false;
-  });
+  const [darkMode, setDarkMode] = useState(false);
 
   // Navigation & UI state
   const [activePage, setActivePage] = useState<WorkspacePage>('home');
@@ -138,14 +125,114 @@ export default function App() {
   const [newLibTemplateId, setNewLibTemplateId] = useState<string | null>(null);
   const [newLibOpen, setNewLibOpen] = useState(false);
 
-  // Persist to localStorage
-  useEffect(() => saveJson(STORAGE_KEYS.libraries, libraries), [libraries]);
-  useEffect(() => saveJson(STORAGE_KEYS.records, recordsByLibrary), [recordsByLibrary]);
-  useEffect(() => saveJson(STORAGE_KEYS.charts, savedCharts), [savedCharts]);
-  useEffect(() => saveJson(STORAGE_KEYS.backups, backups), [backups]);
-  useEffect(() => saveJson(STORAGE_KEYS.activity, activity), [activity]);
-  useEffect(() => saveJson(STORAGE_KEYS.triggers, triggers), [triggers]);
-  useEffect(() => saveJson(STORAGE_KEYS.triggerLogs, triggerLogs), [triggerLogs]);
+  // Open or create the internal browser SQLite database on boot
+  useEffect(() => {
+    let cancelled = false;
+    openOrCreateSqliteWorkspace(DEFAULT_SNAPSHOT)
+      .then((opened) => {
+        if (cancelled) {
+          opened.db.close();
+          return;
+        }
+        dbRef.current = opened.db;
+        const bytes = exportSqliteBytes(opened.db);
+        setSqliteSizeBytes(bytes.byteLength);
+        setSqliteTables(opened.tableMaps);
+        skipNextPersistRef.current = true;
+        setLibraries(opened.workspace.libraries);
+        setRecordsByLibrary(opened.workspace.recordsByLibrary);
+        setSavedCharts(opened.workspace.savedCharts);
+        setBackups(opened.workspace.backups);
+        setActivity(opened.workspace.activity);
+        setTriggers(opened.workspace.triggers);
+        setTriggerLogs(opened.workspace.triggerLogs);
+        setDarkMode(opened.workspace.darkMode);
+        setDbReady(true);
+        if (opened.source === 'migrated_localstorage') {
+          setToast({
+            id: uid('toast'),
+            text: 'Migrated existing browser data into internal SQLite.',
+            tone: 'info',
+          });
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setDbError(err instanceof Error ? err.message : 'Failed to start internal SQLite engine.');
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      if (dbRef.current) {
+        void saveSqliteBytesToIdb(exportSqliteBytes(dbRef.current));
+        dbRef.current.close();
+        dbRef.current = null;
+      }
+    };
+  }, []);
+
+  // Persist workspace mutations into SQLite + IndexedDB
+  useEffect(() => {
+    if (!dbReady || !dbRef.current) return;
+    if (skipNextPersistRef.current) {
+      skipNextPersistRef.current = false;
+      return;
+    }
+
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+    }
+
+    const snapshot: WorkspaceSnapshot = {
+      libraries,
+      recordsByLibrary,
+      savedCharts,
+      backups,
+      activity,
+      triggers,
+      triggerLogs,
+      darkMode,
+    };
+
+    try {
+      const maps = writeWorkspaceToDatabase(dbRef.current, snapshot);
+      setSqliteTables(maps);
+    } catch {
+      // Keep UI responsive even if mirror sync hits a transient error
+    }
+
+    saveTimerRef.current = window.setTimeout(() => {
+      saveTimerRef.current = null;
+      if (!dbRef.current) return;
+      const bytes = exportSqliteBytes(dbRef.current);
+      setSqliteSizeBytes(bytes.byteLength);
+      void saveSqliteBytesToIdb(bytes);
+    }, 150);
+  }, [dbReady, libraries, recordsByLibrary, savedCharts, backups, activity, triggers, triggerLogs, darkMode]);
+
+  // Flush pending SQLite binary snapshot before page unload
+  useEffect(() => {
+    const flushNow = () => {
+      if (saveTimerRef.current !== null) {
+        window.clearTimeout(saveTimerRef.current);
+        saveTimerRef.current = null;
+      }
+      if (dbRef.current) {
+        void saveSqliteBytesToIdb(exportSqliteBytes(dbRef.current));
+      }
+    };
+    window.addEventListener('pagehide', flushNow);
+    window.addEventListener('beforeunload', flushNow);
+    return () => {
+      window.removeEventListener('pagehide', flushNow);
+      window.removeEventListener('beforeunload', flushNow);
+    };
+  }, []);
 
   useEffect(() => {
     if (!toast) return;
@@ -156,7 +243,6 @@ export default function App() {
   // Apply Tailwind v4 dark class
   useEffect(() => {
     document.documentElement.classList.toggle('dark', darkMode);
-    localStorage.setItem(STORAGE_KEYS.theme, darkMode ? 'dark' : 'light');
   }, [darkMode]);
 
   const activeLibrary = useMemo(
@@ -657,10 +743,121 @@ export default function App() {
     logActivity('backup', 'Reset workspace to starter libraries');
   };
 
+  /* ---- SQLite Query / Export / Import ---- */
+
+  const handleRunSql = (sql: string): SafeSqlResult => {
+    if (!dbRef.current) {
+      return {
+        columns: [],
+        rows: [],
+        rowCount: 0,
+        truncated: false,
+        durationMs: 0,
+        error: 'Internal SQLite engine is still initializing.',
+      };
+    }
+    return runSafeSqlQuery(dbRef.current, sql);
+  };
+
+  const handleExportSqlite = () => {
+    if (!dbRef.current) return;
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    const bytes = exportSqliteBytes(dbRef.current);
+    setSqliteSizeBytes(bytes.byteLength);
+    void saveSqliteBytesToIdb(bytes);
+    const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+    const blob = new Blob([buffer], { type: 'application/x-sqlite3' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'fieldbase.sqlite';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    logActivity('export', 'Exported internal SQLite database (fieldbase.sqlite)');
+  };
+
+  const handleImportSqlite = async (file: File): Promise<{ ok: boolean; message: string }> => {
+    try {
+      const arrayBuf = await file.arrayBuffer();
+      const bytes = new Uint8Array(arrayBuf);
+      const imported = await importSqliteDatabaseBytes(bytes);
+
+      if (dbRef.current) {
+        dbRef.current.close();
+      }
+      dbRef.current = imported.db;
+      const exported = exportSqliteBytes(imported.db);
+      setSqliteSizeBytes(exported.byteLength);
+      setSqliteTables(imported.tableMaps);
+      skipNextPersistRef.current = true;
+      setLibraries(imported.workspace.libraries);
+      setRecordsByLibrary(imported.workspace.recordsByLibrary);
+      setSavedCharts(imported.workspace.savedCharts);
+      setBackups(imported.workspace.backups);
+      setActivity(imported.workspace.activity);
+      setTriggers(imported.workspace.triggers);
+      setTriggerLogs(imported.workspace.triggerLogs);
+      setDarkMode(imported.workspace.darkMode);
+      setActiveLibraryId(null);
+      setActivePage('home');
+      setDrawerState(null);
+
+      const count = imported.workspace.libraries.length;
+      const message = imported.importedFromGenericTables
+        ? `Imported ${count} SQLite table${count === 1 ? '' : 's'} from ${file.name} as Fieldbase libraries.`
+        : `Loaded Fieldbase SQLite database (${count} librar${count === 1 ? 'y' : 'ies'}) from ${file.name}.`;
+      showToast(message, 'info');
+      return { ok: true, message };
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Could not import SQLite file.';
+      showToast(message, 'error');
+      return { ok: false, message };
+    }
+  };
+
   const handleCreateFromTemplate = (template: LibraryTemplate) => {
     setNewLibTemplateId(template.id);
     setNewLibOpen(true);
   };
+
+  if (dbError) {
+    return (
+      <div className="h-screen w-screen flex items-center justify-center bg-[var(--bg-canvas)] text-[var(--text-primary)] p-6">
+        <div className="max-w-md w-full rounded-2xl border border-[var(--border-default)] bg-[var(--bg-surface)] p-6 space-y-3 text-center">
+          <DatabaseIcon className="w-8 h-8 mx-auto text-[var(--danger)]" />
+          <h1 className="text-[18px] font-bold">Could not start internal SQLite</h1>
+          <p className="text-[13px] text-[var(--text-muted)]">{dbError}</p>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="h-9 px-4 rounded-lg bg-[var(--accent)] text-white text-[13px] font-semibold cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!dbReady) {
+    return (
+      <div className="h-screen w-screen flex items-center justify-center bg-[var(--bg-canvas)] text-[var(--text-primary)] p-6">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-10 h-10 rounded-xl bg-[var(--accent)] text-white flex items-center justify-center">
+            <DatabaseIcon className="w-5 h-5" />
+          </div>
+          <p className="text-[14px] font-medium text-[var(--text-secondary)]">
+            Opening internal SQLite database...
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="h-screen w-screen overflow-hidden flex bg-[var(--bg-canvas)] text-[var(--text-primary)]">
@@ -977,6 +1174,11 @@ export default function App() {
             onDeleteTrigger={handleDeleteTrigger}
             onClearTriggerLogs={() => setTriggerLogs([])}
             onOpenGoogleDrive={() => handleNavigate('drive')}
+            sqliteTables={sqliteTables}
+            sqliteSizeBytes={sqliteSizeBytes}
+            onRunSql={handleRunSql}
+            onExportSqlite={handleExportSqlite}
+            onImportSqlite={handleImportSqlite}
           />
         )}
       </div>
